@@ -310,6 +310,7 @@ export interface BoardFlipSnapshot {
 
 let boardEl: HTMLElement | null = null;
 let boardCtx: gsap.Context | null = null;
+let entranceCtx: gsap.Context | null = null;
 let scheduledFlush = false;
 const activeFlights: Array<{ clone: HTMLElement; target: HTMLElement }> = [];
 
@@ -327,11 +328,17 @@ export function registerBoardElement(el: HTMLElement | null): void {
   boardEl = el;
 }
 
+export function getBoardElement(): HTMLElement | null {
+  return boardEl;
+}
+
 export function cleanupBoardMotion(): void {
   scheduledFlush = false;
   cleanupFlyingClones();
   boardCtx?.revert();
   boardCtx = null;
+  entranceCtx?.revert();
+  entranceCtx = null;
   for (const timer of pulseTimers.values()) {
     clearTimeout(timer);
   }
@@ -359,12 +366,13 @@ export function captureBoardFlip(): BoardFlipSnapshot | null {
 function playLandingHighlight(card: HTMLElement, pulse: TaskPulse): void {
   gsap.fromTo(
     card,
-    { boxShadow: `0 0 0 2px ${pulse.color}, 0 10px 26px rgba(0,0,0,0.28)` },
+    { scale: 1.03, boxShadow: `6px 6px 0 ${pulse.color}` },
     {
-      boxShadow: "0 0 0 0px transparent",
-      duration: 1.0,
-      ease: "power2.out",
-      clearProps: "boxShadow",
+      scale: 1,
+      boxShadow: "3px 3px 0 var(--shadow-ink)",
+      duration: 0.45,
+      ease: "back.out(1.8)",
+      clearProps: "transform,boxShadow",
     }
   );
 
@@ -372,13 +380,13 @@ function playLandingHighlight(card: HTMLElement, pulse: TaskPulse): void {
   if (pill) {
     gsap.fromTo(
       pill,
-      { autoAlpha: 0, y: 6, scale: 0.9 },
+      { autoAlpha: 0, y: 8, scale: 0.88 },
       {
         autoAlpha: 1,
         y: 0,
         scale: 1,
         duration: 0.24,
-        ease: "back.out(1.7)",
+        ease: "back.out(1.9)",
         clearProps: "transform,opacity",
       }
     );
@@ -429,6 +437,7 @@ export function playBoardFlip(
 
           const pulse = pulseByTask.get(id);
           const color = pulse?.color || "var(--accent)";
+          const tilt = Math.max(-3.5, Math.min(3.5, dx * 0.01));
 
           const clone = targetCard.cloneNode(true) as HTMLElement;
           clone.removeAttribute("data-flip-id");
@@ -462,13 +471,14 @@ export function playBoardFlip(
             },
           });
 
-          tl.to(clone, { x: dx, y: dy, duration: 0.48, ease: "power3.inOut" }, 0)
+          tl.to(clone, { x: dx, y: dy, duration: 0.44, ease: "power3.inOut" }, 0)
             .to(
               clone,
               {
                 scale: 1.04,
-                boxShadow: `0 18px 40px rgba(0, 0, 0, 0.42), 0 0 0 2px ${color}`,
-                duration: 0.2,
+                rotation: tilt,
+                boxShadow: `10px 10px 0 var(--shadow-ink), 0 0 0 2px ${color}`,
+                duration: 0.18,
                 ease: "power2.out",
               },
               0
@@ -477,11 +487,12 @@ export function playBoardFlip(
               clone,
               {
                 scale: 1,
-                boxShadow: `0 0 0 2px ${color}`,
-                duration: 0.28,
-                ease: "power2.inOut",
+                rotation: 0,
+                boxShadow: `3px 3px 0 var(--shadow-ink), 0 0 0 2px ${color}`,
+                duration: 0.26,
+                ease: "back.out(1.8)",
               },
-              0.2
+              0.18
             );
         }
 
@@ -495,7 +506,7 @@ export function playBoardFlip(
             absolute: false,
             scale: true,
             simple: true,
-            duration: 0.36,
+            duration: 0.34,
             ease: "power3.out",
             stagger: 0.02,
             onEnter: (els) =>
@@ -506,8 +517,8 @@ export function playBoardFlip(
                   autoAlpha: 1,
                   y: 0,
                   scale: 1,
-                  duration: 0.32,
-                  ease: "power2.out",
+                  duration: 0.28,
+                  ease: "back.out(1.4)",
                   stagger: 0.03,
                   clearProps: "transform,opacity",
                 }
@@ -516,7 +527,7 @@ export function playBoardFlip(
               gsap.to(els, {
                 autoAlpha: 0,
                 scale: 0.94,
-                duration: 0.2,
+                duration: 0.18,
                 ease: "power2.in",
               }),
           });
@@ -532,6 +543,137 @@ export function playBoardFlip(
       }
     }, container);
   });
+}
+
+export function animateBoardEntrance(container: HTMLElement | null): void {
+  if (!container || !container.isConnected || !motionEnabled() || prefersReducedMotion()) {
+    return;
+  }
+  entranceCtx?.revert();
+  entranceCtx = gsap.context(() => {
+    const cols = container.querySelectorAll<HTMLElement>(".column");
+    if (cols.length === 0) return;
+    gsap.fromTo(
+      cols,
+      { autoAlpha: 0, y: 16 },
+      {
+        autoAlpha: 1,
+        y: 0,
+        duration: 0.32,
+        stagger: 0.045,
+        ease: "power3.out",
+        clearProps: "transform,opacity",
+      }
+    );
+  }, container);
+}
+
+export function captureFilterFlip(container: HTMLElement | null): Flip.FlipState | null {
+  if (!container || !container.isConnected || !motionEnabled() || prefersReducedMotion()) {
+    return null;
+  }
+  const cards = container.querySelectorAll<HTMLElement>(".card[data-flip-id]");
+  if (cards.length === 0 || cards.length > MAX_FLIP_CARDS * 3) return null;
+  return Flip.getState(cards);
+}
+
+export function playFilterFlip(container: HTMLElement | null, state: Flip.FlipState | null): void {
+  if (
+    !container ||
+    !container.isConnected ||
+    !state ||
+    !motionEnabled() ||
+    prefersReducedMotion()
+  ) {
+    return;
+  }
+  const cards = container.querySelectorAll<HTMLElement>(".card[data-flip-id]");
+  if (cards.length === 0) return;
+  Flip.from(state, {
+    targets: cards,
+    duration: 0.28,
+    ease: "power3.out",
+    stagger: 0.015,
+    simple: true,
+    onEnter: (els) =>
+      gsap.fromTo(
+        els,
+        { autoAlpha: 0, y: 8, scale: 0.96 },
+        {
+          autoAlpha: 1,
+          y: 0,
+          scale: 1,
+          duration: 0.24,
+          ease: "power2.out",
+          clearProps: "transform,opacity",
+        }
+      ),
+  });
+}
+
+export function animatePanelIn(
+  el: HTMLElement | null | undefined,
+  kind: "drawer" | "palette" | "modal"
+): void {
+  if (!el || !el.isConnected || !motionEnabled() || prefersReducedMotion()) return;
+  if (kind === "drawer") {
+    gsap.fromTo(
+      el,
+      { x: 36, autoAlpha: 0.4 },
+      {
+        x: 0,
+        autoAlpha: 1,
+        duration: 0.28,
+        ease: "power4.out",
+        clearProps: "transform,opacity",
+      }
+    );
+    const sections = el.querySelectorAll<HTMLElement>("[data-anim-section]");
+    if (sections.length > 0) {
+      gsap.fromTo(
+        sections,
+        { y: 10, autoAlpha: 0 },
+        {
+          y: 0,
+          autoAlpha: 1,
+          duration: 0.24,
+          stagger: 0.025,
+          ease: "power2.out",
+          clearProps: "transform,opacity",
+        }
+      );
+    }
+    return;
+  }
+
+  gsap.fromTo(
+    el,
+    { y: -12, scale: 0.96, autoAlpha: 0 },
+    {
+      y: 0,
+      scale: 1,
+      autoAlpha: 1,
+      duration: 0.22,
+      ease: "back.out(1.4)",
+      clearProps: "transform,opacity",
+    }
+  );
+}
+
+export function animateCheckPop(el: HTMLElement | null | undefined): void {
+  if (!el || !el.isConnected || !motionEnabled() || prefersReducedMotion()) return;
+  gsap.fromTo(
+    el,
+    { scale: 1 },
+    {
+      scale: 1.24,
+      duration: 0.11,
+      yoyo: true,
+      repeat: 1,
+      ease: "back.out(3)",
+      clearProps: "transform",
+    }
+  );
 }
 
 export function animateFeedItem(el: HTMLElement): void {

@@ -1,6 +1,7 @@
 import { For, Show, createEffect, createSignal } from "solid-js";
 import type { SearchHit } from "../../shared/types";
 import { PRIO_COLOR, openTask, projId, switchProject } from "../state/board";
+import { animatePanelIn } from "../state/motion";
 
 const [palOpen, setPalOpen] = createSignal(false);
 
@@ -21,6 +22,7 @@ export function Palette() {
   const [hits, setHits] = createSignal<SearchHit[]>([]);
   const [selIdx, setSelIdx] = createSignal(0);
   let inputRef: HTMLInputElement | undefined;
+  let palRef: HTMLDivElement | undefined;
   let searchSeq = 0;
 
   async function runSearch(q: string) {
@@ -38,7 +40,10 @@ export function Palette() {
     if (palOpen()) {
       setQuery("");
       void runSearch("");
-      queueMicrotask(() => inputRef?.focus());
+      queueMicrotask(() => {
+        animatePanelIn(palRef, "palette");
+        inputRef?.focus();
+      });
     }
   });
 
@@ -84,7 +89,7 @@ export function Palette() {
           if (e.target === e.currentTarget) closePalette();
         }}
       >
-        <div class="pal">
+        <div class="pal" ref={palRef}>
           <div class="palbar">
             <span>🔎</span>
             <input

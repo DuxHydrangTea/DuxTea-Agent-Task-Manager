@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "board": {
+      "serverUrl": "http://127.0.0.1:7777/mcp?agent=gemini&project=agent-kanban-bun"
+    }
+  }
+}

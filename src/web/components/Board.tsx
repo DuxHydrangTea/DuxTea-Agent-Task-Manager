@@ -1,4 +1,4 @@
-import { For, Show, createMemo, createSignal, onCleanup } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { ROLE_CLOSED } from "../../shared/constants";
 import type { Task } from "../../shared/types";
 import {
@@ -14,11 +14,13 @@ import {
   memberByName,
   openTask,
   openTaskId,
+  projId,
   saveAndReload,
   sortMode,
   subtasksOf,
 } from "../state/board";
 import {
+  animateBoardEntrance,
   cleanupBoardMotion,
   isActorLive,
   registerBoardElement,
@@ -86,20 +88,37 @@ export function Board() {
     await saveAndReload("create_task", { title, column: colId });
   }
 
+  let boardRef: HTMLDivElement | undefined;
+  let lastEnteredProj = "";
+
+  createEffect(() => {
+    const pid = projId();
+    const colCount = boardState.columns.length;
+    if (!pid || colCount === 0 || pid === lastEnteredProj) return;
+    lastEnteredProj = pid;
+    queueMicrotask(() => animateBoardEntrance(boardRef ?? null));
+  });
+
   onCleanup(() => {
     registerBoardElement(null);
     cleanupBoardMotion();
   });
 
   return (
-    <div class="board" ref={(el) => registerBoardElement(el)}>
+    <div
+      class="board"
+      ref={(el) => {
+        boardRef = el;
+        registerBoardElement(el);
+      }}
+    >
       <For each={boardState.columns}>
         {(col) => {
           const tasks = () => columnTasks(col.id);
           const overWip = () => Boolean(col.wip && col.wip > 0 && tasks().length > col.wip);
 
           return (
-            <section class="column">
+            <section class="column" style={{ "--col-color": col.color }}>
               <div class="col-head">
                 <span class="swatch" style={{ background: col.color }} />
                 <span>{col.name}</span>

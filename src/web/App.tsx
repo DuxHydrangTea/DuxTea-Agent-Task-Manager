@@ -2,6 +2,7 @@ import { Show, onCleanup, onMount } from "solid-js";
 import { ActivitySide } from "./components/ActivitySide";
 import { Board } from "./components/Board";
 import { DiagramModal } from "./components/DiagramModal";
+import { DialogModal, closeDialog, dialogOpen } from "./components/DialogModal";
 import { Header } from "./components/Header";
 import { Palette, closePalette, openPalette, palOpen } from "./components/Palette";
 import { PlansViewer } from "./components/PlansViewer";
@@ -47,6 +48,10 @@ export default function App() {
         return;
       }
       if (e.key === "Escape") {
+        if (dialogOpen()) {
+          closeDialog();
+          return;
+        }
         closePalette();
         closeSettings();
         closeTask();
@@ -123,6 +128,7 @@ export default function App() {
       <SettingsDrawer />
       <Palette />
       <DiagramModal />
+      <DialogModal />
 
       <div class={`toast ${toastMsg() ? "show" : ""}`} role="alert">
         {toastMsg()}

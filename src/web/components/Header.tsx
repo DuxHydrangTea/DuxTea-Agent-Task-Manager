@@ -1,4 +1,5 @@
 import { For, Show, createSignal } from "solid-js";
+import { openPrompt } from "./DialogModal";
 import {
   boardState,
   filterText,
@@ -19,6 +20,16 @@ import {
 } from "../state/board";
 import { openPalette } from "./Palette";
 import { openSettings } from "./SettingsDrawer";
+import { captureFilterFlip, getBoardElement, playFilterFlip } from "../state/motion";
+
+function withFilterFlip(apply: () => void) {
+  const el = getBoardElement();
+  const state = captureFilterFlip(el);
+  apply();
+  if (state) {
+    queueMicrotask(() => playFilterFlip(el, state));
+  }
+}
 
 export function Header() {
   const [renaming, setRenaming] = createSignal(false);
@@ -42,7 +53,11 @@ export function Header() {
   }
 
   async function addNewTask() {
-    const title = prompt("Tiêu đề công việc:");
+    const title = await openPrompt({
+      title: "Thêm công việc mới",
+      placeholder: "Nhập tiêu đề công việc...",
+      confirmText: "Tạo công việc",
+    });
     if (!title?.trim()) return;
     await saveAndReload("create_task", { title: title.trim() });
     const latest = [...boardState.tasks].sort((a, b) => b.created - a.created)[0];
@@ -52,10 +67,10 @@ export function Header() {
   return (
     <header>
       <div class="brand" onClick={() => !renaming() && startRename()}>
-        <img class="logo" src="/logo.svg" alt="agent-kanban" />
+        <img class="logo" src="/logo.svg" alt="DuxTea" />
         <Show
           when={renaming()}
-          fallback={<span id="boardName">{boardState.settings.board || "agent-kanban"}</span>}
+          fallback={<span id="boardName">{boardState.settings.board || "DuxTea"}</span>}
         >
           <input
             ref={inputRef}
@@ -100,14 +115,14 @@ export function Header() {
         class="search"
         placeholder="Lọc trên bảng..."
         value={filterText()}
-        onInput={(e) => setFilterText(e.currentTarget.value)}
+        onInput={(e) => withFilterFlip(() => setFilterText(e.currentTarget.value))}
       />
 
       <select
         class="ctl"
         aria-label="Lọc theo người phụ trách"
         value={filterWho()}
-        onChange={(e) => setFilterWho(e.currentTarget.value)}
+        onChange={(e) => withFilterFlip(() => setFilterWho(e.currentTarget.value))}
       >
         <option value="">Tất cả phụ trách</option>
         <option value="__none">Chưa giao</option>
@@ -120,7 +135,7 @@ export function Header() {
         class="ctl"
         aria-label="Thứ tự sắp xếp"
         value={sortMode()}
-        onChange={(e) => setSortMode(e.currentTarget.value)}
+        onChange={(e) => withFilterFlip(() => setSortMode(e.currentTarget.value))}
       >
         <option value="updated">Sắp xếp: Cập nhật</option>
         <option value="manual">Sắp xếp: Thủ công</option>

@@ -1113,6 +1113,13 @@ export async function handleMcpRequest(
   baseURL: string,
   req: Request
 ): Promise<Response> {
+  if (req.method === "GET" || req.method === "DELETE") {
+    return new Response("Method Not Allowed", {
+      status: 405,
+      headers: { Allow: "POST" },
+    });
+  }
+
   const url = new URL(req.url);
   const rawAgent = (url.searchParams.get("agent") ?? "").toLowerCase();
   const agent = NAME_RE.test(rawAgent) ? rawAgent : "agent";

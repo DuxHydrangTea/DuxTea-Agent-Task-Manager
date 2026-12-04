@@ -345,6 +345,30 @@ describe("MCP Streamable HTTP endpoint", () => {
     }
   });
 
+  test("returns 405 Method Not Allowed for GET and DELETE on stateless /mcp", async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "ak-mcp-405-"));
+    const db = KanbanDB.open(path.join(dir, "k.db"), "me");
+    try {
+      db.addProject("Demo", "");
+      const app = createApp(db, { defaultProject: "demo", version: "0.1.0", baseURL: "http://127.0.0.1:7777" });
+      const mcpUrl = "http://127.0.0.1:7777/mcp?agent=gemini&project=demo";
+
+      const getRes = await app.request(mcpUrl, {
+        method: "GET",
+        headers: { Accept: "text/event-stream" },
+      });
+      expect(getRes.status).toBe(405);
+      expect(getRes.headers.get("allow")).toBe("POST");
+
+      const delRes = await app.request(mcpUrl, { method: "DELETE" });
+      expect(delRes.status).toBe(405);
+      expect(delRes.headers.get("allow")).toBe("POST");
+    } finally {
+      db.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("listPlansText BM25, regex, planText, and validateDiagrams heuristics", () => {
     const tasks: Task[] = [
       {

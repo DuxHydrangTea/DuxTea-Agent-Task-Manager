@@ -1,8 +1,9 @@
 import { For, Show, createEffect, createSignal } from "solid-js";
 import { ACCENTS, PERM_NAMES } from "../../shared/constants";
 import type { Board, Column, Label, Member, Settings } from "../../shared/types";
+import { openConfirm } from "./DialogModal";
 import { boardState, loadBoard, loadProjects, projId, saveAndReload, showToast } from "../state/board";
-import { motionEnabled, setMotionEnabled } from "../state/motion";
+import { animatePanelIn, motionEnabled, setMotionEnabled } from "../state/motion";
 import { accentColor, setAccent, setTheme, themeMode } from "../state/theme";
 import { accentLabel, permLabel, roleLabel, themeLabel } from "../lib/vi";
 
@@ -51,6 +52,7 @@ export function SettingsDrawer() {
   const [newLabelName, setNewLabelName] = createSignal("");
   const [newMemberName, setNewMemberName] = createSignal("");
   const [newMemberAgent, setNewMemberAgent] = createSignal(false);
+  let drawerRef: HTMLElement | undefined;
 
   createEffect(() => {
     if (settingsOpen()) {
@@ -61,6 +63,7 @@ export function SettingsDrawer() {
       setColsDraft(boardState.columns.map((c) => ({ ...c })));
       setLabelsDraft(boardState.labels.map((l) => ({ ...l })));
       setMembersDraft(boardState.members.map((m) => ({ ...m })));
+      queueMicrotask(() => animatePanelIn(drawerRef, "drawer"));
     }
   });
 
@@ -128,20 +131,20 @@ export function SettingsDrawer() {
   }
 
   async function clearAllTasks() {
-    if (
-      !confirm(
-        `Xóa TOÀN BỘ công việc trong "${boardState.settings.board}"? Thao tác này không thể hoàn tác.`
-      )
-    ) {
-      return;
-    }
+    const ok = await openConfirm({
+      title: "Xóa toàn bộ công việc?",
+      message: `Xóa TOÀN BỘ công việc trong "${boardState.settings.board}"? Thao tác này không thể hoàn tác.`,
+      confirmText: "Xóa toàn bộ",
+      danger: true,
+    });
+    if (!ok) return;
     await saveAndReload("delete_all_tasks", {});
   }
 
   return (
     <>
       <div class={`scrim ${settingsOpen() ? "show" : ""}`} onClick={() => closeSettings()} />
-      <aside class={`drawer ${settingsOpen() ? "open" : ""}`} aria-label="Cài đặt">
+      <aside ref={drawerRef} class={`drawer ${settingsOpen() ? "open" : ""}`} aria-label="Cài đặt">
         <div class="d-top">
           <span>Cài đặt · {boardState.settings.board || projId()}</span>
           <div class="spacer" />

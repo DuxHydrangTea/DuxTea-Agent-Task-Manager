@@ -1,5 +1,6 @@
 import { createSignal } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
+import { openPrompt } from "../components/DialogModal";
 import { ROLE_CLOSED, ROLE_DONE } from "../../shared/constants";
 import type { Board, Member, ProjectSummary, Task } from "../../shared/types";
 import {
@@ -244,11 +245,14 @@ export async function deleteProject(pid: string) {
     showToast("Không thể xóa dự án cuối cùng");
     return;
   }
-  if (
-    prompt(
-      `Nhập "${p.name}" để xác nhận xóa dự án này cùng toàn bộ ${p.total} công việc`
-    ) !== p.name
-  ) {
+  const typed = await openPrompt({
+    title: `Xóa dự án "${p.name}"?`,
+    message: `Nhập "${p.name}" để xác nhận xóa dự án này cùng toàn bộ ${p.total} công việc.`,
+    placeholder: p.name,
+    confirmText: "Xóa dự án",
+    danger: true,
+  });
+  if (typed !== p.name) {
     return;
   }
   await postJson("/api/projects/remove", { id: pid });

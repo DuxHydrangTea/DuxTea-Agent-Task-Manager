@@ -1,5 +1,6 @@
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import type { Check, Comment } from "../../shared/types";
+import { openConfirm } from "./DialogModal";
 import {
   boardState,
   closeTask,
@@ -17,6 +18,7 @@ import {
 import { CommentBubble } from "./CommentBubble";
 import { MarkdownView } from "./MarkdownView";
 import { planStatusLabel, priorityLabel } from "../lib/vi";
+import { animateCheckPop, animatePanelIn } from "../state/motion";
 
 export function TaskDrawer() {
   const task = createMemo(() => boardState.tasks.find((t) => t.id === openTaskId()));
@@ -26,14 +28,21 @@ export function TaskDrawer() {
   const [newCheckText, setNewCheckText] = createSignal("");
   const [newSubTitle, setNewSubTitle] = createSignal("");
   const [newComment, setNewComment] = createSignal("");
+  let drawerRef: HTMLElement | undefined;
+  let lastOpenedId: string | null = null;
 
   createEffect(() => {
     const t = task();
+    const curId = t?.id ?? null;
     if (t) {
       setTitleDraft(t.title);
       setDescDraft(t.description);
       setEditingDesc(false);
+      if (!lastOpenedId) {
+        queueMicrotask(() => animatePanelIn(drawerRef, "drawer"));
+      }
     }
+    lastOpenedId = curId;
   });
 
   function patchField(id: string, patch: Record<string, unknown>) {
@@ -93,7 +102,13 @@ export function TaskDrawer() {
   async function removeTask() {
     const t = task();
     if (!t) return;
-    if (!confirm(`Xóa công việc ${t.id} "${t.title}"?`)) return;
+    const ok = await openConfirm({
+      title: `Xóa công việc ${t.id}?`,
+      message: `Bạn có chắc muốn xóa "${t.title}"?`,
+      confirmText: "Xóa",
+      danger: true,
+    });
+    if (!ok) return;
     await saveAndReload("delete_task", { id: t.id });
     closeTask();
   }
@@ -132,7 +147,7 @@ export function TaskDrawer() {
   return (
     <>
       <div class={`scrim ${task() ? "show" : ""}`} onClick={() => closeTask()} />
-      <aside class={`drawer ${task() ? "open" : ""}`} aria-label="Chi tiết công việc">
+      <aside ref={drawerRef} class={`drawer ${task() ? "open" : ""}`} aria-label="Chi tiết công việc">
         <Show when={task()}>
           {(t) => {
             const doneCount = () => t().checklist.filter((c) => c.done).length;
@@ -179,7 +194,7 @@ export function TaskDrawer() {
                       )}
                     </Show>
 
-                    <div class="d-sec">
+                    <div class="d-sec" data-anim-section>
                       <h4>
                         <span>Mô tả</span>
                         <button
@@ -228,7 +243,7 @@ export function TaskDrawer() {
                       </Show>
                     </div>
 
-                    <div class="d-sec">
+                    <div class="d-sec" data-anim-section>
                       <h4>
                         <span>Danh sách kiểm tra</span>
                         <Show when={t().checklist.length > 0}>
@@ -251,7 +266,10 @@ export function TaskDrawer() {
                             <input
                               type="checkbox"
                               checked={item.done}
-                              onChange={() => toggleCheck(idx())}
+                              onChange={(e) => {
+                                animateCheckPop(e.currentTarget);
+                                toggleCheck(idx());
+                              }}
                             />
                             <span>{item.text}</span>
                             <button
@@ -281,7 +299,7 @@ export function TaskDrawer() {
                     </div>
 
                     <Show when={!t().parent}>
-                      <div class="d-sec">
+                      <div class="d-sec" data-anim-section>
                         <h4>Công việc con ({subs().length})</h4>
                         <div class="subs">
                           <For each={subs()}>
@@ -311,7 +329,7 @@ export function TaskDrawer() {
                       </div>
                     </Show>
 
-                    <div class="d-sec">
+                    <div class="d-sec" data-anim-section>
                       <h4>Bình luận ({t().comments.length})</h4>
                       <For each={threads()}>
                         {(th) => (
