@@ -20,12 +20,10 @@ function extractHost(rawHost: string): string {
  * API posts (CSRF/form protection).
  */
 export const localOnly: MiddlewareHandler = async (c, next) => {
-  const hostHeader = c.req.header("host") ?? "";
-  if (hostHeader) {
-    const hostname = extractHost(hostHeader);
-    if (hostname !== "localhost" && hostname !== "127.0.0.1" && hostname !== "::1") {
-      return c.text("forbidden host", 403);
-    }
+  const hostHeader = c.req.header("host") || new URL(c.req.url).host;
+  const hostname = extractHost(hostHeader);
+  if (hostname !== "localhost" && hostname !== "127.0.0.1" && hostname !== "::1") {
+    return c.text("forbidden host", 403);
   }
 
   if (c.req.method === "POST" && c.req.path.startsWith("/api/")) {
