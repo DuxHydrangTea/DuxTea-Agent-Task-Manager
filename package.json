@@ -8,6 +8,7 @@
     "dev:server": "bun --watch src/cli/main.ts",
     "dev:web": "vite",
     "build:web": "vite build",
+    "build:bin": "bun run scripts/build-bin.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test"
   },

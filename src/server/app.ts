@@ -16,6 +16,7 @@ import type {
 } from "../shared/types";
 import type { KanbanDB } from "../store/db";
 import type { ProjectStore } from "../store/store";
+import { serveStaticAsset } from "./assets";
 import { localOnly } from "./middleware";
 import { SSEHub } from "./sse";
 
@@ -293,6 +294,11 @@ export function createApp(db?: KanbanDB, options: AppOptions = {}): Hono {
     } catch (err) {
       return c.json({ error: (err as Error).message }, 400);
     }
+  });
+
+  app.get("*", (c) => {
+    const res = serveStaticAsset(new URL(c.req.url).pathname);
+    return res ?? c.text("Not Found", 404);
   });
 
   return app;

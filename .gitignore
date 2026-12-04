@@ -6,4 +6,3 @@ tmp/
 *.db-*
 .env
 .agent-kanban/
-src/server/embedded-assets.generated.ts
