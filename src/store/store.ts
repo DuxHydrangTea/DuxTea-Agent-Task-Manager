@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import {
   DATE_RE,
   NAME_RE,
+  PERM_NAMES,
   PRIORITIES,
   ROLE_CLOSED,
   ROLE_DONE,
@@ -1008,6 +1009,31 @@ export class ProjectStore {
       this.db.query(`DELETE FROM comments WHERE project=?`).run(this.pid);
       this.db.query(`DELETE FROM tasks WHERE project=?`).run(this.pid);
       return { event: { action: "deleted all tasks" } };
+    });
+  }
+
+  logBlocked(who: string, perm: string, taskId: string): void {
+    this.write(who, "mcp", () => ({
+      event: {
+        action: "was blocked from",
+        detail: PERM_NAMES[perm] ?? perm,
+        taskId,
+      },
+    }));
+  }
+
+  joinAgent(name: string): void {
+    const existing = this.db
+      .query(`SELECT count(*) AS n FROM members WHERE name=?`)
+      .get(name) as { n: number };
+    if (existing.n > 0) return;
+    this.write(name, "mcp", () => {
+      this.db
+        .query(
+          `INSERT INTO members(name,color,agent,pos) VALUES (?,?,1,(SELECT coalesce(max(pos),0)+1 FROM members)) ON CONFLICT(name) DO NOTHING`
+        )
+        .run(name, "#56b6c2");
+      return { event: { action: "joined as an agent" } };
     });
   }
 

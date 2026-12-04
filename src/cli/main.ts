@@ -88,12 +88,14 @@ function main() {
 
   const db = KanbanDB.open(dbPath, currentUser());
   const { dir, name } = currentProjectInfo();
-  if (!db.projectByDir(dir)) {
-    db.addProject(name, dir);
-  }
+  const proj = db.projectByDir(dir) ?? db.addProject(name, dir);
 
   const { hostname, port } = parseAddr(rawAddr);
-  const app = createApp(db);
+  const app = createApp(db, {
+    defaultProject: proj.id,
+    version: "0.1.0",
+    baseURL: `http://${hostname}:${port}`,
+  });
 
   const server = Bun.serve({
     hostname,

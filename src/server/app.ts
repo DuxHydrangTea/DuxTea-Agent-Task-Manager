@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { handleMcpRequest } from "../mcp/server";
 import type {
   Board,
   Column,
@@ -93,8 +94,14 @@ async function readJsonBody(req: Request, maxBytes: number): Promise<unknown> {
   return JSON.parse(new TextDecoder().decode(buf));
 }
 
-/** Creates the Hono application instance with core HTTP routes and SSE. */
-export function createApp(db?: KanbanDB): Hono {
+export interface AppOptions {
+  defaultProject?: string;
+  version?: string;
+  baseURL?: string;
+}
+
+/** Creates the Hono application instance with core HTTP routes, SSE, and MCP. */
+export function createApp(db?: KanbanDB, options: AppOptions = {}): Hono {
   const app = new Hono();
 
   app.use("*", localOnly);
@@ -109,6 +116,18 @@ export function createApp(db?: KanbanDB): Hono {
 
   const hub = new SSEHub();
   db.notify = (project, event) => hub.publish(project, event);
+
+  app.all("/mcp", (c) => {
+    const reqUrl = new URL(c.req.url);
+    const baseURL = options.baseURL ?? reqUrl.origin;
+    return handleMcpRequest(
+      db,
+      options.defaultProject ?? "",
+      options.version ?? "dev",
+      baseURL,
+      c.req.raw
+    );
+  });
 
   app.get("/api/events", (c) => {
     const stream = hub.createStream(c.req.raw.signal);
