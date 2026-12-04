@@ -1,5 +1,5 @@
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
-import type { Check } from "../../shared/types";
+import type { Check, Comment } from "../../shared/types";
 import {
   boardState,
   closeTask,
@@ -13,19 +13,24 @@ import {
   saveAndReload,
   subtasksOf,
 } from "../state/board";
+import { CommentBubble } from "./CommentBubble";
+import { MarkdownView } from "./MarkdownView";
 
 export function TaskDrawer() {
   const task = createMemo(() => boardState.tasks.find((t) => t.id === openTaskId()));
   const [titleDraft, setTitleDraft] = createSignal("");
   const [descDraft, setDescDraft] = createSignal("");
+  const [editingDesc, setEditingDesc] = createSignal(false);
   const [newCheckText, setNewCheckText] = createSignal("");
   const [newSubTitle, setNewSubTitle] = createSignal("");
+  const [newComment, setNewComment] = createSignal("");
 
   createEffect(() => {
     const t = task();
     if (t) {
       setTitleDraft(t.title);
       setDescDraft(t.description);
+      setEditingDesc(false);
     }
   });
 
@@ -75,6 +80,14 @@ export function TaskDrawer() {
     await saveAndReload("create_task", { title, parent: t.id });
   }
 
+  async function postComment() {
+    const t = task();
+    const text = newComment().trim();
+    if (!t || !text) return;
+    setNewComment("");
+    await saveAndReload("add_comment", { id: t.id, text });
+  }
+
   async function removeTask() {
     const t = task();
     if (!t) return;
@@ -92,6 +105,26 @@ export function TaskDrawer() {
   const subs = createMemo(() => {
     const t = task();
     return t ? subtasksOf(t.id) : [];
+  });
+
+  const threads = createMemo(() => {
+    const t = task();
+    if (!t) return [];
+    const byParent = new Map<number, Comment[]>();
+    const roots: Comment[] = [];
+    for (const c of t.comments) {
+      if (c.replyTo) {
+        const arr = byParent.get(c.replyTo) ?? [];
+        arr.push(c);
+        byParent.set(c.replyTo, arr);
+      } else {
+        roots.push(c);
+      }
+    }
+    return roots.map((root) => ({
+      root,
+      replies: byParent.get(root.id) ?? [],
+    }));
   });
 
   return (
@@ -145,21 +178,52 @@ export function TaskDrawer() {
                     </Show>
 
                     <div class="d-sec">
-                      <h4>Description</h4>
-                      <textarea
-                        class="d-desc"
-                        placeholder="Add task details (Markdown)..."
-                        value={descDraft()}
-                        onInput={(e) => {
-                          const val = e.currentTarget.value;
-                          setDescDraft(val);
-                          const id = t().id;
-                          later(`desc:${id}`, () => {
-                            patchField(id, { description: val });
-                          });
-                        }}
-                        onBlur={() => flush(`desc:${t().id}`)}
-                      />
+                      <h4>
+                        <span>Description</span>
+                        <button
+                          type="button"
+                          class="icon-btn"
+                          onClick={() => {
+                            if (editingDesc()) flush(`desc:${t().id}`);
+                            setEditingDesc((v) => !v);
+                          }}
+                        >
+                          {editingDesc() ? "Preview" : "Edit"}
+                        </button>
+                      </h4>
+
+                      <Show
+                        when={editingDesc()}
+                        fallback={
+                          <div class="desc-view" onClick={() => setEditingDesc(true)}>
+                            <Show
+                              when={descDraft().trim().length > 0}
+                              fallback={<span class="ph">Click to add Markdown description...</span>}
+                            >
+                              <MarkdownView text={descDraft()} />
+                            </Show>
+                          </div>
+                        }
+                      >
+                        <textarea
+                          class="d-desc"
+                          autofocus
+                          placeholder="Add task details (GFM Markdown, code blocks, ```mermaid diagrams)..."
+                          value={descDraft()}
+                          onInput={(e) => {
+                            const val = e.currentTarget.value;
+                            setDescDraft(val);
+                            const id = t().id;
+                            later(`desc:${id}`, () => {
+                              patchField(id, { description: val });
+                            });
+                          }}
+                          onBlur={() => {
+                            flush(`desc:${t().id}`);
+                            setEditingDesc(false);
+                          }}
+                        />
+                      </Show>
                     </div>
 
                     <div class="d-sec">
@@ -244,6 +308,39 @@ export function TaskDrawer() {
                         />
                       </div>
                     </Show>
+
+                    <div class="d-sec">
+                      <h4>Comments ({t().comments.length})</h4>
+                      <For each={threads()}>
+                        {(th) => (
+                          <CommentBubble
+                            taskId={t().id}
+                            comment={th.root}
+                            replies={th.replies}
+                          />
+                        )}
+                      </For>
+
+                      <div class="compose">
+                        <textarea
+                          placeholder="Add a comment (Markdown & Mermaid supported)..."
+                          value={newComment()}
+                          onInput={(e) => setNewComment(e.currentTarget.value)}
+                          onKeyDown={(e) => {
+                            if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+                              e.preventDefault();
+                              void postComment();
+                            }
+                          }}
+                        />
+                        <div class="row">
+                          <small style={{ color: "var(--muted)" }}>Ctrl+Enter to send</small>
+                          <button type="button" class="btn" onClick={() => void postComment()}>
+                            Comment
+                          </button>
+                        </div>
+                      </div>
+                    </div>
                   </div>
 
                   <aside class="d-side">

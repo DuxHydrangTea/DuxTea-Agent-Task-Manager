@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import type { MoveInput, ProjectSummary, TaskInput, TaskPatch } from "../shared/types";
+import type { CommentInput, MoveInput, ProjectSummary, TaskInput, TaskPatch } from "../shared/types";
 import type { KanbanDB } from "../store/db";
 import type { ProjectStore } from "../store/store";
 import { localOnly } from "./middleware";
@@ -14,6 +14,21 @@ const ops: Record<string, OpFn> = {
   delete_task: (s, who, body) => {
     const { id } = (body ?? {}) as { id?: string };
     s.deleteTask(who, "ui", id ?? "");
+    return null;
+  },
+  add_comment: (s, who, body) => s.addComment(who, "ui", body as CommentInput),
+  resolve_comment: (s, who, body) => {
+    const { task, id, resolved } = (body ?? {}) as {
+      task?: string;
+      id?: number;
+      resolved?: boolean;
+    };
+    s.resolveComment(who, "ui", task ?? "", id ?? 0, Boolean(resolved));
+    return null;
+  },
+  delete_comment: (s, who, body) => {
+    const { task, id } = (body ?? {}) as { task?: string; id?: number };
+    s.deleteComment(who, "ui", task ?? "", id ?? 0);
     return null;
   },
   set_human: (s, who, body) => {

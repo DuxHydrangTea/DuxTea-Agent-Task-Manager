@@ -10,10 +10,12 @@ import {
   startColumn,
 } from "../shared/constants";
 import type {
+  Anchor,
   Board,
   Check,
   Column,
   Comment,
+  CommentInput,
   Event,
   Label,
   Member,
@@ -329,6 +331,32 @@ export function checkImportParents(tasks: Task[]): void {
       );
     }
   }
+}
+
+function normWhitespace(s: string): string {
+  return s.trim().replace(/\s+/g, " ");
+}
+
+function clampRunes(s: string, max: number, fromTail: boolean): string {
+  const chars = [...normWhitespace(s)];
+  if (chars.length <= max) return chars.join("");
+  return fromTail ? chars.slice(chars.length - max).join("") : chars.slice(0, max).join("");
+}
+
+export function cleanAnchor(a: Anchor): Anchor {
+  const quote = normWhitespace(a.quote ?? "");
+  if (!quote) {
+    throw new Error("anchor needs the quoted text");
+  }
+  if ([...quote].length > 500) {
+    throw new Error("the selected passage is too long (500 characters at most): select less");
+  }
+  return {
+    quote,
+    prefix: clampRunes(a.prefix ?? "", 64, true),
+    suffix: clampRunes(a.suffix ?? "", 64, false),
+    section: clampRunes(a.section ?? "", 200, false),
+  };
 }
 
 export class ProjectStore {
@@ -980,6 +1008,116 @@ export class ProjectStore {
       this.db.query(`DELETE FROM comments WHERE project=?`).run(this.pid);
       this.db.query(`DELETE FROM tasks WHERE project=?`).run(this.pid);
       return { event: { action: "deleted all tasks" } };
+    });
+  }
+
+  addComment(who: string, via: string, input: CommentInput): Comment {
+    return this.write(who, via, () => {
+      if (!input.text?.trim()) {
+        throw new Error("comment text is required");
+      }
+      const t = getTask(this.db, this.pid, input.id);
+      const c: Comment = {
+        id: 0,
+        who,
+        text: input.text,
+        t: Date.now(),
+      };
+      if (input.reply_to) {
+        const parent = t.comments.find((x) => x.id === input.reply_to);
+        if (!parent) {
+          throw new Error(`comment ${input.reply_to} not found on ${input.id}`);
+        }
+        c.replyTo = parent.replyTo || input.reply_to;
+      } else if (input.anchor) {
+        if (!t.plan) {
+          throw new Error(`${input.id} has no plan to comment on`);
+        }
+        const cleaned = cleanAnchor(input.anchor);
+        c.quote = cleaned.quote;
+        c.prefix = cleaned.prefix;
+        c.suffix = cleaned.suffix;
+        c.section = cleaned.section;
+        c.planVersion = t.planVersion ?? 0;
+      }
+
+      const res = this.db
+        .query(
+          `INSERT INTO comments(project,task_id,who,text,t,quote,prefix,suffix,section,plan_version,reply_to,resolved) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`
+        )
+        .run(
+          this.pid,
+          input.id,
+          c.who,
+          c.text,
+          c.t,
+          c.quote ?? "",
+          c.prefix ?? "",
+          c.suffix ?? "",
+          c.section ?? "",
+          c.planVersion ?? 0,
+          c.replyTo ?? 0,
+          c.resolved ? 1 : 0
+        );
+      c.id = Number(res.lastInsertRowid);
+      this.db
+        .query(`UPDATE tasks SET updated=? WHERE project=? AND id=?`)
+        .run(Date.now(), this.pid, input.id);
+
+      return {
+        event: { action: "commented on", taskId: input.id },
+        result: c,
+      };
+    });
+  }
+
+  resolveComment(who: string, via: string, taskId: string, id: number, resolved: boolean): void {
+    if (via !== "ui") {
+      throw new Error(
+        "only people on the board resolve comments; reply instead (add_comment reply_to)"
+      );
+    }
+    this.write(who, via, () => {
+      const res = this.db
+        .query(`UPDATE comments SET resolved=? WHERE project=? AND task_id=? AND id=? AND reply_to=0`)
+        .run(resolved ? 1 : 0, this.pid, taskId, id);
+      if (res.changes === 0) {
+        throw new Error(`comment ${id} not found on ${taskId} (replies can't be resolved)`);
+      }
+      this.db
+        .query(`UPDATE tasks SET updated=? WHERE project=? AND id=?`)
+        .run(Date.now(), this.pid, taskId);
+      return {
+        event: {
+          action: resolved ? "resolved a comment on" : "reopened a comment on",
+          taskId,
+          detail: `#${id}`,
+        },
+      };
+    });
+  }
+
+  deleteComment(who: string, via: string, taskId: string, id: number): void {
+    if (via !== "ui") {
+      throw new Error("only people on the board delete comments");
+    }
+    this.write(who, via, () => {
+      const res = this.db
+        .query(`DELETE FROM comments WHERE project=? AND task_id=? AND (id=? OR reply_to=?)`)
+        .run(this.pid, taskId, id, id);
+      if (res.changes === 0) {
+        throw new Error(`comment ${id} not found on ${taskId}`);
+      }
+      this.db
+        .query(`UPDATE tasks SET updated=? WHERE project=? AND id=?`)
+        .run(Date.now(), this.pid, taskId);
+      const replies = res.changes - 1;
+      let detail = `#${id}`;
+      if (replies === 1) detail += " and its reply";
+      else if (replies > 1) detail += ` and ${replies} replies`;
+      return {
+        event: { action: "deleted a comment on", taskId, detail },
+      };
     });
   }
 

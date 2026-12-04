@@ -1,6 +1,7 @@
 import { onCleanup, onMount } from "solid-js";
 import { ActivitySide } from "./components/ActivitySide";
 import { Board } from "./components/Board";
+import { DiagramModal } from "./components/DiagramModal";
 import { Header } from "./components/Header";
 import { ProjectsSidebar } from "./components/ProjectsSidebar";
 import { TaskDrawer } from "./components/TaskDrawer";
@@ -81,6 +82,7 @@ export default function App() {
       </div>
 
       <TaskDrawer />
+      <DiagramModal />
 
       <div class={`toast ${toastMsg() ? "show" : ""}`} role="alert">
         {toastMsg()}
