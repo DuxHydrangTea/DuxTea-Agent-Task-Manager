@@ -13,6 +13,7 @@ import {
   isTopLevel,
   labelColor,
   memberByName,
+  mergeAndReload,
   openTask,
   openTaskId,
   projId,
@@ -183,7 +184,10 @@ export function Board() {
                             e.stopPropagation();
                             void onDropColumn(col.id, t.id);
                           }}
-                          onClick={() => openTask(t.id)}
+                          onClick={(e) => {
+                            if ((e.target as HTMLElement).closest("button, a")) return;
+                            openTask(t.id);
+                          }}
                         >
                           <Show when={pulse()}>
                             {(p) => (
@@ -244,7 +248,9 @@ export function Board() {
                               subs().length > 0 ||
                               t.assignee ||
                               col.id === "review" ||
-                              col.role === "review"
+                              col.role === "review" ||
+                              (boardState.settings.allowMergeToBase &&
+                                (col.id === doneColumn(boardState.columns)?.id || col.role === "done"))
                             }
                           >
                             <div class="c-foot">
@@ -280,7 +286,9 @@ export function Board() {
                                     type="button"
                                     class="btn-approve"
                                     title="Duyệt và chuyển sang Hoàn thành"
+                                    onMouseDown={(e) => e.stopPropagation()}
                                     onClick={async (e) => {
+                                      e.preventDefault();
                                       e.stopPropagation();
                                       const doneCol = doneColumn(boardState.columns);
                                       if (!doneCol) return;
@@ -297,6 +305,26 @@ export function Board() {
                                     }}
                                   >
                                     Duyệt
+                                  </button>
+                                </Show>
+                                <Show
+                                  when={
+                                    boardState.settings.allowMergeToBase &&
+                                    (col.id === doneColumn(boardState.columns)?.id || col.role === "done")
+                                  }
+                                >
+                                  <button
+                                    type="button"
+                                    class="btn-merge"
+                                    title="Merge nhánh task vào nhánh gốc"
+                                    onMouseDown={(e) => e.stopPropagation()}
+                                    onClick={(e) => {
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      void mergeAndReload(t.id);
+                                    }}
+                                  >
+                                    Merge
                                   </button>
                                 </Show>
                               </div>

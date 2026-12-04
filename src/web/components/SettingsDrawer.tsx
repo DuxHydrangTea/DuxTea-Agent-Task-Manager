@@ -207,6 +207,21 @@ export function SettingsDrawer() {
                 </div>
 
                 <div class="field">
+                  <span>
+                    Được merge vào nhánh gốc{" "}
+                    <small>Hiển thị nút Merge ở các công việc đã hoàn thành</small>
+                  </span>
+                  <input
+                    type="checkbox"
+                    class="toggle"
+                    checked={Boolean(stDraft().allowMergeToBase)}
+                    onChange={(e) =>
+                      setStDraft({ ...stDraft(), allowMergeToBase: e.currentTarget.checked })
+                    }
+                  />
+                </div>
+
+                <div class="field">
                   <span>Cột mặc định</span>
                   <select
                     class="inp"

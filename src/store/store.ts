@@ -110,6 +110,8 @@ export function getSettings(db: Database, pid: string): Settings {
     archiveDays: parsed.archiveDays ?? 0,
     ...(parsed.planStorage ? { planStorage: parsed.planStorage } : {}),
     ...(parsed.ticketStorage ? { ticketStorage: parsed.ticketStorage } : {}),
+    ...(parsed.baseBranch ? { baseBranch: parsed.baseBranch } : {}),
+    ...(parsed.allowMergeToBase ? { allowMergeToBase: true } : {}),
     me: parsed.me ?? "",
     perms: parsed.perms ?? {},
   };
@@ -698,6 +700,7 @@ export class ProjectStore {
       }
       const now = Date.now();
       const branch = (input.branch ?? "").trim();
+      if (branch) this.validateBranchName(branch);
       const commitMessage = (input.commitMessage ?? "").trim();
       const task: Task = {
         id: `${d.st.prefix}-${seq}`,
@@ -765,7 +768,9 @@ export class ProjectStore {
         changed.push("link");
       }
       if (patch.branch !== undefined && patch.branch.trim() !== (t.branch ?? "")) {
-        t.branch = patch.branch.trim() || undefined;
+        const nextBranch = patch.branch.trim();
+        if (nextBranch) this.validateBranchName(nextBranch);
+        t.branch = nextBranch || undefined;
         changed.push("branch");
       }
       if (patch.commitMessage !== undefined && patch.commitMessage.trim() !== (t.commitMessage ?? "")) {
@@ -928,6 +933,8 @@ export class ProjectStore {
         archiveDays: st.archiveDays ?? 0,
         ...(st.planStorage === "files" ? { planStorage: "files" } : {}),
         ...(st.ticketStorage === "files" ? { ticketStorage: "files" } : {}),
+        ...(st.baseBranch?.trim() ? { baseBranch: st.baseBranch.trim() } : {}),
+        ...(st.allowMergeToBase ? { allowMergeToBase: true } : {}),
         perms: st.perms ?? {},
       };
       const boardName = (st.board ?? "").trim();
@@ -1250,12 +1257,30 @@ export class ProjectStore {
         archiveDays: st.archiveDays || 0,
         ...(st.planStorage ? { planStorage: st.planStorage } : {}),
         ...(st.ticketStorage ? { ticketStorage: st.ticketStorage } : {}),
+        ...(st.baseBranch?.trim() ? { baseBranch: st.baseBranch.trim() } : {}),
+        ...(st.allowMergeToBase ? { allowMergeToBase: true } : {}),
         perms: st.perms ?? defaultPerms(),
       });
       return {
         event: { action: "imported", detail: `${(b.tasks ?? []).length} tasks` },
       };
     });
+  }
+
+  private git(dir: string, args: string[]): { ok: boolean; stdout: string; stderr: string } {
+    const res = Bun.spawnSync(["git", ...args], { cwd: dir });
+    return {
+      ok: res.exitCode === 0,
+      stdout: new TextDecoder().decode(res.stdout).trim(),
+      stderr: new TextDecoder().decode(res.stderr).trim(),
+    };
+  }
+
+  private validateBranchName(branch: string): void {
+    const res = Bun.spawnSync(["git", "check-ref-format", "--branch", branch]);
+    if (res.exitCode !== 0) {
+      throw new Error(`invalid git branch name: ${JSON.stringify(branch)}`);
+    }
   }
 
   /**
@@ -1281,35 +1306,56 @@ export class ProjectStore {
     return parent.branch?.trim() || root;
   }
 
-  /** Creates the Git branch for `t` from its resolved parent branch if it does not exist yet. */
+  /**
+   * Creates the Git branch for `t` from its resolved parent branch if it does not exist yet.
+   * When branching a subtask from an active parent branch with uncommitted changes, commits
+   * the parent's pending changes first so the child branch inherits the latest code.
+   */
   ensureTaskBranch(t: Task): { branch: string; baseBranch: string; created: boolean; error?: string } | null {
     const branch = t.branch?.trim();
     if (!branch) return null;
+    this.validateBranchName(branch);
     const baseBranch = this.resolveParentBranch(t);
     const dir = this.kdb.projects().find((p) => p.id === this.pid)?.dir;
     if (!dir) {
       return { branch, baseBranch, created: false };
     }
     try {
-      const check = Bun.spawnSync(["git", "rev-parse", "--verify", branch], { cwd: dir });
-      if (check.exitCode === 0) {
+      if (!this.git(dir, ["rev-parse", "--is-inside-work-tree"]).ok) {
         return { branch, baseBranch, created: false };
       }
-      const res = Bun.spawnSync(["git", "branch", branch, baseBranch], { cwd: dir });
-      if (res.exitCode === 0) {
+      if (this.git(dir, ["rev-parse", "--verify", branch]).ok) {
+        return { branch, baseBranch, created: false };
+      }
+      if (t.parent) {
+        const headBranch = this.git(dir, ["rev-parse", "--abbrev-ref", "HEAD"]);
+        const st = this.git(dir, ["status", "--porcelain"]);
+        if (headBranch.ok && headBranch.stdout === baseBranch && st.stdout.length > 0) {
+          const all = this.tasks();
+          const sourceTask = all.find((x) => x.branch?.trim() === baseBranch) ?? getTask(this.db, this.pid, t.parent);
+          const msg = (sourceTask.commitMessage ?? "").trim() || `${sourceTask.id}: ${sourceTask.title}`;
+          if (this.git(dir, ["add", "-A"]).ok) {
+            this.git(dir, ["commit", "-m", msg]);
+          }
+        }
+      }
+      if (!this.git(dir, ["rev-parse", "--verify", baseBranch]).ok) {
+        return { branch, baseBranch, created: false, error: `base branch ${baseBranch} does not exist` };
+      }
+      const res = this.git(dir, ["branch", branch, baseBranch]);
+      if (res.ok) {
         return { branch, baseBranch, created: true };
       }
-      const errText = new TextDecoder().decode(res.stderr).trim();
-      return { branch, baseBranch, created: false, error: errText || "git branch failed" };
+      return { branch, baseBranch, created: false, error: res.stderr || "git branch failed" };
     } catch (err) {
       return { branch, baseBranch, created: false, error: (err as Error).message };
     }
   }
 
   /**
-   * Approves a task: if the project directory is a Git repo with pending changes,
-   * stages all changes and commits using `task.commitMessage` (falling back to
-   * `<id>: <title>`), then moves the task to the done column.
+   * Approves a task: checks out `task.branch` (creating it if needed), stages and commits
+   * any pending changes using `task.commitMessage` (fallback `<id>: <title>`), then moves
+   * the task to the done column.
    */
   approveTask(
     who: string,
@@ -1327,30 +1373,34 @@ export class ProjectStore {
     let commitMessage: string | undefined;
 
     const dir = this.kdb.projects().find((p) => p.id === this.pid)?.dir;
-    if (dir) {
-      const inRepo = Bun.spawnSync(["git", "rev-parse", "--is-inside-work-tree"], { cwd: dir });
-      if (inRepo.exitCode === 0) {
-        const st = Bun.spawnSync(["git", "status", "--porcelain"], { cwd: dir });
-        const dirty = new TextDecoder().decode(st.stdout).trim();
-        if (dirty.length > 0) {
-          const add = Bun.spawnSync(["git", "add", "-A"], { cwd: dir });
-          if (add.exitCode !== 0) {
-            throw new Error(new TextDecoder().decode(add.stderr).trim() || "git add failed");
+    if (dir && this.git(dir, ["rev-parse", "--is-inside-work-tree"]).ok) {
+      const targetBranch = (t.branch ?? "").trim();
+      if (targetBranch) {
+        this.ensureTaskBranch(t);
+        const headBranch = this.git(dir, ["rev-parse", "--abbrev-ref", "HEAD"]);
+        if (headBranch.ok && headBranch.stdout !== targetBranch) {
+          const co = this.git(dir, ["checkout", targetBranch]);
+          if (!co.ok) {
+            throw new Error(co.stderr || `git checkout ${targetBranch} failed`);
           }
-          commitMessage = (t.commitMessage ?? "").trim() || `${t.id}: ${t.title}`;
-          const commit = Bun.spawnSync(["git", "commit", "-m", commitMessage], { cwd: dir });
-          if (commit.exitCode !== 0) {
-            const errMsg =
-              new TextDecoder().decode(commit.stderr).trim() ||
-              new TextDecoder().decode(commit.stdout).trim() ||
-              "git commit failed";
-            throw new Error(errMsg);
-          }
-          committed = true;
-          const head = Bun.spawnSync(["git", "rev-parse", "--short", "HEAD"], { cwd: dir });
-          if (head.exitCode === 0) {
-            commitHash = new TextDecoder().decode(head.stdout).trim() || undefined;
-          }
+        }
+      }
+
+      const st = this.git(dir, ["status", "--porcelain"]);
+      if (st.stdout.length > 0) {
+        const add = this.git(dir, ["add", "-A"]);
+        if (!add.ok) {
+          throw new Error(add.stderr || "git add failed");
+        }
+        commitMessage = (t.commitMessage ?? "").trim() || `${t.id}: ${t.title}`;
+        const commit = this.git(dir, ["commit", "-m", commitMessage]);
+        if (!commit.ok) {
+          throw new Error(commit.stderr || commit.stdout || "git commit failed");
+        }
+        committed = true;
+        const head = this.git(dir, ["rev-parse", "--short", "HEAD"]);
+        if (head.ok && head.stdout) {
+          commitHash = head.stdout;
         }
       }
     }
@@ -1362,5 +1412,49 @@ export class ProjectStore {
       ...(commitHash ? { commitHash } : {}),
       ...(commitMessage ? { commitMessage } : {}),
     };
+  }
+
+  /** Merges `task.branch` into the project's `baseBranch` when `allowMergeToBase` is enabled. */
+  mergeTask(who: string, id: string): { branch: string; baseBranch: string; merged: boolean } {
+    const st = getSettings(this.db, this.pid);
+    if (!st.allowMergeToBase) {
+      throw new Error('setting "Được merge vào nhánh gốc" is disabled');
+    }
+    const t = getTask(this.db, this.pid, id);
+    const branch = (t.branch ?? "").trim();
+    if (!branch) {
+      throw new Error(`${t.id} has no branch configured`);
+    }
+    const baseBranch = (st.baseBranch ?? "").trim() || "main";
+    const dir = this.kdb.projects().find((p) => p.id === this.pid)?.dir;
+    if (!dir || !this.git(dir, ["rev-parse", "--is-inside-work-tree"]).ok) {
+      throw new Error("project directory is not a git repository");
+    }
+
+    const status = this.git(dir, ["status", "--porcelain"]);
+    if (status.stdout.length > 0) {
+      throw new Error("working tree has uncommitted changes; commit or stash before merging");
+    }
+    if (!this.git(dir, ["rev-parse", "--verify", baseBranch]).ok) {
+      throw new Error(`base branch ${baseBranch} does not exist`);
+    }
+    if (!this.git(dir, ["rev-parse", "--verify", branch]).ok) {
+      throw new Error(`task branch ${branch} does not exist`);
+    }
+
+    const checkout = this.git(dir, ["checkout", baseBranch]);
+    if (!checkout.ok) {
+      throw new Error(checkout.stderr || `git checkout ${baseBranch} failed`);
+    }
+    const merge = this.git(dir, ["merge", branch]);
+    if (!merge.ok) {
+      this.git(dir, ["merge", "--abort"]);
+      throw new Error(merge.stderr || merge.stdout || `git merge ${branch} failed`);
+    }
+
+    this.write(who, "ui", () => ({
+      event: { action: "merged", taskId: t.id, detail: `${branch} → ${baseBranch}` },
+    }));
+    return { branch, baseBranch, merged: true };
   }
 }

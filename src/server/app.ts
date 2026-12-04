@@ -30,6 +30,10 @@ const ops: Record<string, OpFn> = {
     const { id } = (body ?? {}) as { id?: string };
     return s.approveTask(who, id ?? "");
   },
+  merge_task: (s, who, body) => {
+    const { id } = (body ?? {}) as { id?: string };
+    return s.mergeTask(who, id ?? "");
+  },
   delete_task: (s, who, body) => {
     const { id } = (body ?? {}) as { id?: string };
     s.deleteTask(who, "ui", id ?? "");

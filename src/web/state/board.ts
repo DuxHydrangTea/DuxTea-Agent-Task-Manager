@@ -157,6 +157,16 @@ export async function approveAndReload(id: string) {
   await loadBoard();
 }
 
+export async function mergeAndReload(id: string) {
+  try {
+    const res = await apiOp<{ branch?: string; baseBranch?: string }>("merge_task", { id });
+    showToast(`Đã merge ${res.branch ?? ""} → ${res.baseBranch ?? ""}`.trim());
+  } catch {
+    // toast already shown
+  }
+  await loadBoard();
+}
+
 let reqSeq = 0;
 let appliedSeq = 0;
 

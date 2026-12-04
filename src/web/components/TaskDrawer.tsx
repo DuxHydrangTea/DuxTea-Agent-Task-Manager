@@ -11,6 +11,7 @@ import {
   labelColor,
   later,
   liveSaved,
+  mergeAndReload,
   openPlan,
   openTask,
   openTaskId,
@@ -171,6 +172,21 @@ export function TaskDrawer() {
                       }}
                     >
                       Duyệt
+                    </button>
+                  </Show>
+                  <Show
+                    when={
+                      boardState.settings.allowMergeToBase &&
+                      t().column === doneColumn(boardState.columns)?.id
+                    }
+                  >
+                    <button
+                      class="btn-merge"
+                      type="button"
+                      title="Merge nhánh task vào nhánh gốc"
+                      onClick={() => void mergeAndReload(t().id)}
+                    >
+                      Merge
                     </button>
                   </Show>
                   <button class="icon-btn" type="button" onClick={() => closeTask()} title="Đóng">

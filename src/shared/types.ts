@@ -26,6 +26,7 @@ export interface Settings {
   planStorage?: string;
   ticketStorage?: string;
   baseBranch?: string;
+  allowMergeToBase?: boolean;
   me: string;
   perms: Record<string, boolean>;
 }

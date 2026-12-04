@@ -2253,6 +2253,32 @@ input.toggle:checked::after {
   margin-left: auto;
 }
 
-.c-right .btn-approve {
+.c-right .btn-approve,
+.c-right .btn-merge {
   margin-left: 0;
+}
+
+.btn-merge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid #2563eb;
+  background: #3b82f6;
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  transition: background 0.15s ease, transform 0.1s ease;
+}
+
+.btn-merge:hover {
+  background: #2563eb;
+}
+
+.btn-merge:active {
+  transform: translateY(1px);
 }
