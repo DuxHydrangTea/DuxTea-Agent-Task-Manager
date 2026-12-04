@@ -61,6 +61,8 @@ const [projects, setProjects] = createSignal<ProjectSummary[]>([]);
 const [projId, setProjId] = createSignal<string>("");
 const [openTaskId, setOpenTaskId] = createSignal<string | null>(null);
 const [projOpen, setProjOpen] = createSignal<boolean>(ls.get("kanban:projects") === "1");
+const [viewMode, setViewMode] = createSignal<"board" | "plans">("board");
+const [selectedPlanId, setSelectedPlanId] = createSignal<string | null>(null);
 const [online, setOnline] = createSignal<boolean | null>(null);
 const [savedLabel, setSavedLabel] = createSignal<string>("");
 const [liveSaved, setLiveSaved] = createSignal<boolean>(false);
@@ -222,6 +224,21 @@ export function openTask(id: string) {
   setHash(projId(), id);
 }
 
+export function openPlan(id: string | null = selectedPlanId()) {
+  setOpenTaskId(null);
+  setViewMode("plans");
+  setSelectedPlanId(id);
+  if (id) setHash(projId(), "plans", id);
+  else setHash(projId(), "plans");
+}
+
+export function showBoard() {
+  setOpenTaskId(null);
+  setViewMode("board");
+  setSelectedPlanId(null);
+  setHash(projId());
+}
+
 export function closeTask() {
   const id = openTaskId();
   if (id) {
@@ -229,19 +246,35 @@ export function closeTask() {
     flush(`desc:${id}`);
   }
   setOpenTaskId(null);
-  setHash(projId());
+  if (viewMode() === "plans") {
+    if (selectedPlanId()) setHash(projId(), "plans", selectedPlanId()!);
+    else setHash(projId(), "plans");
+  } else {
+    setHash(projId());
+  }
 }
 
 export function routeFromHash() {
-  const [hp, second] = readHash().split("/");
+  const [hp, second, third] = readHash().split("/");
   if (hp && hp !== projId() && projects().some((p) => p.id === hp)) {
     void switchProject(hp, true).then(() => {
-      if (second && boardState.tasks.some((t) => t.id === second)) {
+      if (second === "plans") {
+        setViewMode("plans");
+        setSelectedPlanId(third || null);
+      } else if (second && boardState.tasks.some((t) => t.id === second)) {
+        setViewMode("board");
         setOpenTaskId(second);
       }
     });
     return;
   }
+  if (second === "plans") {
+    setViewMode("plans");
+    setSelectedPlanId(third || null);
+    setOpenTaskId(null);
+    return;
+  }
+  setViewMode("board");
   if (second && boardState.tasks.some((t) => t.id === second)) {
     setOpenTaskId(second);
   } else if (!second && openTaskId()) {
@@ -331,9 +364,12 @@ export {
   projOpen,
   projects,
   savedLabel,
+  selectedPlanId,
   setFilterText,
   setFilterWho,
+  setSelectedPlanId,
   setSortMode,
   sortMode,
   toastMsg,
+  viewMode,
 };

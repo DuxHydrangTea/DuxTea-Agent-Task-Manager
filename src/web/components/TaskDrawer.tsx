@@ -8,6 +8,7 @@ import {
   labelColor,
   later,
   liveSaved,
+  openPlan,
   openTask,
   openTaskId,
   saveAndReload,
@@ -441,6 +442,23 @@ export function TaskDrawer() {
                           <small>Agents skip this task</small>
                         </div>
                       </div>
+
+                      <Show when={t().plan || t().planStatus}>
+                        <div class="prop">
+                          <span>Plan</span>
+                          <button
+                            type="button"
+                            class="ctl"
+                            onClick={() => {
+                              const id = t().id;
+                              closeTask();
+                              openPlan(id);
+                            }}
+                          >
+                            v{t().planVersion ?? 1} · {t().planStatus} ↗
+                          </button>
+                        </div>
+                      </Show>
 
                       <div class="prop">
                         <span>Labels</span>

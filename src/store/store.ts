@@ -21,6 +21,7 @@ import type {
   Label,
   Member,
   MoveInput,
+  PlanInput,
   Project,
   RenameInput,
   Settings,
@@ -29,6 +30,7 @@ import type {
   TaskPatch,
 } from "../shared/types";
 import type { KanbanDB } from "./db";
+import { setPlanOnStore } from "./plans";
 
 const TASK_COLS =
   `id,title,descr,col,priority,assignee,due,labels,checklist,pos,created,updated,link,human,parent,plan,plan_status,plan_version,plan_path,plan_approved,plan_updated`;
@@ -434,7 +436,7 @@ export class ProjectStore {
       };
     }
 
-    this.kdb.onRefreshPlans?.(this.pid);
+    this.kdb.refreshPlans(this.pid);
     const tasks = getTasks(this.db, this.pid, true);
     const labels = getLabels(this.db, this.pid, tasks);
     const events = this.events(60);
@@ -1020,6 +1022,14 @@ export class ProjectStore {
         taskId,
       },
     }));
+  }
+
+  refreshPlans(): void {
+    this.kdb.refreshPlans(this.pid);
+  }
+
+  setPlan(who: string, via: string, input: PlanInput): Task {
+    return setPlanOnStore(this.kdb, this.pid, who, via, input);
   }
 
   joinAgent(name: string): void {

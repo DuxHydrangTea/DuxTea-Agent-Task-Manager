@@ -4,6 +4,7 @@ import {
   filterText,
   filterWho,
   online,
+  openPlan,
   openTask,
   projId,
   renameProject,
@@ -12,7 +13,9 @@ import {
   setFilterText,
   setFilterWho,
   setSortMode,
+  showBoard,
   sortMode,
+  viewMode,
 } from "../state/board";
 import { openPalette } from "./Palette";
 import { openSettings } from "./SettingsDrawer";
@@ -73,6 +76,23 @@ export function Header() {
       </span>
 
       <span style={{ color: "var(--muted)", "font-size": "12px" }}>{savedLabel()}</span>
+
+      <div class="seg" style={{ "margin-left": "6px" }}>
+        <button
+          type="button"
+          class={viewMode() === "board" ? "on" : ""}
+          onClick={() => showBoard()}
+        >
+          Board
+        </button>
+        <button
+          type="button"
+          class={viewMode() === "plans" ? "on" : ""}
+          onClick={() => openPlan(null)}
+        >
+          Plans
+        </button>
+      </div>
 
       <div class="spacer" />
 

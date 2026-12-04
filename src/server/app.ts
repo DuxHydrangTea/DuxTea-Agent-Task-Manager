@@ -7,6 +7,7 @@ import type {
   Label,
   Member,
   MoveInput,
+  PlanInput,
   ProjectSummary,
   RenameInput,
   Settings,
@@ -44,6 +45,7 @@ const ops: Record<string, OpFn> = {
     s.deleteComment(who, "ui", task ?? "", id ?? 0);
     return null;
   },
+  set_plan: (s, who, body) => s.setPlan(who, "ui", body as PlanInput),
   set_human: (s, who, body) => {
     const { id, human } = (body ?? {}) as { id?: string; human?: boolean };
     return s.updateTask(who, "ui", { id: id ?? "", human: Boolean(human) });
@@ -200,6 +202,32 @@ export function createApp(db?: KanbanDB, options: AppOptions = {}): Hono {
       return c.json(db.search(q, 40));
     } catch (err) {
       return c.json({ error: (err as Error).message }, 400);
+    }
+  });
+
+  app.get("/api/p/:pid/plan/:id", (c) => {
+    let store: ProjectStore;
+    try {
+      store = db.project(c.req.param("pid"));
+    } catch (err) {
+      return c.json({ error: (err as Error).message }, 404);
+    }
+    try {
+      const t = store.task(c.req.param("id"));
+      if (t.planFormat !== "html") {
+        return c.text("no HTML plan", 404);
+      }
+      return new Response(t.plan ?? "", {
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Content-Security-Policy":
+            "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-modals; frame-ancestors 'self'",
+          "X-Content-Type-Options": "nosniff",
+          "Cache-Control": "no-cache",
+        },
+      });
+    } catch {
+      return c.text("no HTML plan", 404);
     }
   });
 

@@ -14,6 +14,8 @@ import {
   resolveLabels,
   subProgress,
 } from "../src/mcp/server";
+import { listPlansText, planText } from "../src/mcp/plans";
+import { validateDiagrams } from "../src/mcp/diagrams";
 import {
   AgentTaskInputSchema,
   AgentTaskPatchSchema,
@@ -284,9 +286,104 @@ describe("MCP Streamable HTTP endpoint", () => {
         10
       );
       expect(promptRes.result?.messages?.[0].content.text).toContain("Add search");
+
+      // Plan tools + validate_diagram + HTML CSP endpoint
+      const setPlanRes = await mcpRpc(
+        app,
+        mcpUrl,
+        "tools/call",
+        {
+          name: "set_plan",
+          arguments: {
+            id: "KB-2",
+            body: "# Search Plan\n\nRank tasks with BM25.\n\n```mermaid\nflowchart LR\n  A --> B\n```",
+          },
+        },
+        11
+      );
+      expect(setPlanRes.result?.content?.[0].text).toContain("Plan of KB-2 is v1 awaiting");
+
+      const listPlansRes = await mcpRpc(
+        app,
+        mcpUrl,
+        "tools/call",
+        { name: "list_plans", arguments: { q: "bm25" } },
+        12
+      );
+      expect(listPlansRes.result?.content?.[0].text).toContain("1 plan(s)");
+      expect(listPlansRes.result?.content?.[0].text).toContain("KB-2");
+
+      const getPlanRes = await mcpRpc(
+        app,
+        mcpUrl,
+        "tools/call",
+        { name: "get_plan", arguments: { id: "KB-2" } },
+        13
+      );
+      expect(getPlanRes.result?.content?.[0].text).toContain("Rank tasks with BM25.");
+
+      const valRes = await mcpRpc(
+        app,
+        mcpUrl,
+        "tools/call",
+        { name: "validate_diagram", arguments: { id: "KB-2" } },
+        14
+      );
+      expect(valRes.result?.content?.[0].text).toContain("1 diagram(s): no known problems");
+
+      // HTML plan endpoint sets sandbox CSP header
+      s.setPlan("me", "ui", {
+        id: "KB-2",
+        body: "<!DOCTYPE html><html><body><h1>HTML Plan</h1></body></html>",
+      });
+      const htmlPlanRes = await app.request("http://127.0.0.1:7777/api/p/demo/plan/KB-2");
+      expect(htmlPlanRes.status).toBe(200);
+      expect(htmlPlanRes.headers.get("content-security-policy")).toContain("sandbox");
     } finally {
       db.close();
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  test("listPlansText BM25, regex, planText, and validateDiagrams heuristics", () => {
+    const tasks: Task[] = [
+      {
+        id: "KB-1",
+        title: "Offline",
+        description: "",
+        column: "todo",
+        priority: "medium",
+        plan: "# Offline task list\n\nQueue edits in SQLite.\n\n## Steps\nUse a sync worker.",
+        planStatus: "awaiting",
+        planVersion: 2,
+        labels: [],
+        checklist: [],
+        comments: [],
+        pos: 0,
+        created: 1,
+        updated: 2,
+      },
+      {
+        id: "KB-2",
+        title: "Page",
+        description: "",
+        column: "todo",
+        priority: "medium",
+        planFormat: "html",
+        planStatus: "draft",
+        planVersion: 1,
+        plan: '<!DOCTYPE html><html><head><style>.x{}</style></head><body><nav>Nav</nav><h1>Cache &amp; prompts</h1><p class="lede">Reuse prompt cache.</p><script>1</script></body></html>',
+        labels: [],
+        checklist: [],
+        comments: [],
+        pos: 1,
+        created: 1,
+        updated: 1,
+      },
+    ];
+    expect(planText('<!DOCTYPE html><html><head><style>x{}</style></head><body><nav>On this page</nav><h1>Fix &amp; ship</h1><script>1</script></body></html>')).toBe("Fix & ship");
+    expect(listPlansText(tasks, { q: "sqlite" }, "u/")).toContain("1 plan(s)");
+    expect(listPlansText(tasks, { regex: "(?i)sync" }, "u/")).toContain("match: Use a sync worker.");
+    expect(validateDiagrams("graph TD\nA --> B", true)).toContain("use flowchart instead of graph");
   });
 });

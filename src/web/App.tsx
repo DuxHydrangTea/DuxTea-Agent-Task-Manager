@@ -1,13 +1,22 @@
-import { onCleanup, onMount } from "solid-js";
+import { Show, onCleanup, onMount } from "solid-js";
 import { ActivitySide } from "./components/ActivitySide";
 import { Board } from "./components/Board";
 import { DiagramModal } from "./components/DiagramModal";
 import { Header } from "./components/Header";
 import { Palette, closePalette, openPalette, palOpen } from "./components/Palette";
+import { PlansViewer } from "./components/PlansViewer";
 import { ProjectsSidebar } from "./components/ProjectsSidebar";
 import { SettingsDrawer, closeSettings } from "./components/SettingsDrawer";
 import { TaskDrawer } from "./components/TaskDrawer";
-import { bootApp, closeTask, projOpen, routeFromHash, toastMsg, toggleProjects } from "./state/board";
+import {
+  bootApp,
+  closeTask,
+  projOpen,
+  routeFromHash,
+  toastMsg,
+  toggleProjects,
+  viewMode,
+} from "./state/board";
 import { connectSSE, sideOpen, toggleSide } from "./state/sse";
 import { applyAppearance } from "./state/theme";
 
@@ -103,7 +112,9 @@ export default function App() {
       <div class="app">
         <Header />
         <main>
-          <Board />
+          <Show when={viewMode() === "board"} fallback={<PlansViewer />}>
+            <Board />
+          </Show>
           <ActivitySide />
         </main>
       </div>

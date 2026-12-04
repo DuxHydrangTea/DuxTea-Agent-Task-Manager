@@ -110,3 +110,52 @@ export const CloseInputSchema = z.object({
     .string()
     .describe("markdown: why this won't be done (duplicate of KB-3, obsolete, out of scope…)"),
 });
+
+export const PlanInputSchema = z.object({
+  id: z.string().describe("task id"),
+  path: z
+    .string()
+    .optional()
+    .describe(
+      "plan file inside the project folder (relative or absolute): .md/.mdx, or an html-plan-report page (its _assets are inlined); cheaper than body for long plans"
+    ),
+  body: z
+    .string()
+    .optional()
+    .describe("the plan as markdown, MDX or a standalone HTML page instead of path (replaces the old one; empty string removes the plan)"),
+  status: z
+    .string()
+    .optional()
+    .describe("draft, awaiting, implemented, implemented-deviations or superseded (approved is set by a human on the board)"),
+});
+
+export const PlansInputSchema = z.object({
+  q: z
+    .string()
+    .optional()
+    .describe("search words; plans are ranked by BM25 over title, description and body"),
+  regex: z
+    .string()
+    .optional()
+    .describe(
+      "regular expression matched against each plan's text, e.g. (?i)offline|sqlite; shows the first matching line"
+    ),
+  status: z
+    .string()
+    .optional()
+    .describe(
+      "only plans with this status: draft, awaiting, approved, implemented, implemented-deviations, superseded"
+    ),
+  limit: z.number().int().optional().describe("max plans to return (default 20)"),
+});
+
+export const DiagramInputSchema = z.object({
+  source: z
+    .string()
+    .optional()
+    .describe("mermaid source to check (without the code fence)"),
+  id: z
+    .string()
+    .optional()
+    .describe("or a task id: checks every mermaid block in its plan"),
+});

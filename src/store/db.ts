@@ -9,6 +9,7 @@ import {
 } from "../shared/constants";
 import { parseSearchQuery, rankSearch, type SearchProjectData } from "../shared/search";
 import type { Column, Event, Project, SearchHit, Settings, Task } from "../shared/types";
+import { linkPlanFilesForProject, refreshPlansForProject } from "./plans";
 import { ProjectStore, checkRoles, getColumns, getMembers, insertColumn, putMeta } from "./store";
 
 const SCHEMA_STATEMENTS = [
@@ -399,7 +400,13 @@ export class KanbanDB {
   }
 
   reconcile(pid: string): void {
+    linkPlanFilesForProject(this, pid);
     this.onReconcile?.(pid);
+  }
+
+  refreshPlans(pid: string): void {
+    refreshPlansForProject(this, pid);
+    this.onRefreshPlans?.(pid);
   }
 
   search(raw: string, limit = 40): SearchHit[] {

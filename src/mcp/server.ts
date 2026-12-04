@@ -16,6 +16,8 @@ import {
 import type { Board, Check, Column, Label, Task } from "../shared/types";
 import type { KanbanDB } from "../store/db";
 import { archived, type ProjectStore } from "../store/store";
+import { validateDiagrams } from "./diagrams";
+import { listPlansText, planComments, planText } from "./plans";
 import {
   AgentTaskInputSchema,
   AgentTaskPatchSchema,
@@ -23,10 +25,13 @@ import {
   CloseInputSchema,
   CommentToolInputSchema,
   CreateManySchema,
+  DiagramInputSchema,
   FinishInputSchema,
   IDInputSchema,
   ListInputSchema,
   MoveInputSchema,
+  PlanInputSchema,
+  PlansInputSchema,
   ProgressInputSchema,
   StartInputSchema,
 } from "./schemas";
@@ -922,6 +927,109 @@ export function createMcpServer(
           reply_to: args.reply_to,
         });
         return textResult(`Commented on ${tid} (#${c.id}) · ${link}${tid}`);
+      } catch (err) {
+        return errorResult(err);
+      }
+    }
+  );
+
+  srv.registerTool(
+    "list_plans",
+    {
+      description:
+        "Plans on this board, one per task: id, status, version, title and the plan's one-line description, newest first. q ranks by BM25 relevance over title, description and body; regex filters and shows the matching line; status filters. Then get_plan id.",
+      inputSchema: PlansInputSchema,
+      annotations: ro,
+    },
+    (args) => {
+      try {
+        s.refreshPlans();
+        const tasks = s.tasks();
+        return textResult(listPlansText(tasks, args, link));
+      } catch (err) {
+        return errorResult(err);
+      }
+    }
+  );
+
+  srv.registerTool(
+    "get_plan",
+    {
+      description:
+        "A task's implementation plan (markdown) with its status and version. Build only when the status is approved: a human approves plans on the board.",
+      inputSchema: IDInputSchema,
+      annotations: ro,
+    },
+    (args) => {
+      try {
+        const b = meta();
+        let t = s.task(idOf(b, args.id));
+        if (!t.plan) {
+          return textResult(`${t.id} has no plan · ${link}${t.id}`);
+        }
+        if (t.planPath) {
+          s.refreshPlans();
+          t = s.task(t.id);
+        }
+        const body = t.planFormat === "html" ? planText(t.plan ?? "") : (t.plan ?? "");
+        const file = t.planPath ? ` · file ${t.planPath}` : "";
+        return textResult(
+          `plan of ${t.id} ${JSON.stringify(t.title)}: v${t.planVersion ?? 0} ${t.planStatus ?? ""}${file} · ${link}${t.id}\n\n${body}${planComments(t)}`
+        );
+      } catch (err) {
+        return errorResult(err);
+      }
+    }
+  );
+
+  srv.registerTool(
+    "set_plan",
+    {
+      description:
+        "Attach or revise a task's implementation plan, or change its status. A plan is markdown/MDX (mermaid and code blocks render on the board) or an html-plan-report page (.plan/<task>.plan.html; shown as a page). Pass path to the file in the project (preferred) or body. A new or changed plan becomes a new version with status awaiting: a human reviews and approves it on the board; check get_plan before building. Front matter status: is honoured. Needs the edit permission.",
+      inputSchema: PlanInputSchema,
+    },
+    (args) => {
+      try {
+        const b = meta();
+        const tid = idOf(b, args.id);
+        guard(b, tid, "edit");
+        const t = s.setPlan(agent, "mcp", {
+          id: tid,
+          path: args.path,
+          body: args.body,
+          status: args.status,
+        });
+        if (!t.plan) {
+          return textResult(`Removed the plan of ${t.id} · ${link}${t.id}`);
+        }
+        let out = `Plan of ${t.id} is v${t.planVersion ?? 0} ${t.planStatus ?? ""} · ${link}${t.id}`;
+        if (t.planPath) {
+          out += ` · file ${t.planPath} (kept in sync: edit it and the board gets a new version)`;
+        }
+        return textResult(out);
+      } catch (err) {
+        return errorResult(err);
+      }
+    }
+  );
+
+  srv.registerTool(
+    "validate_diagram",
+    {
+      description:
+        "Check mermaid diagrams before putting them in a plan or comment: source=<mermaid>, or id=<task> for every mermaid block in its plan. Flags unknown types, missing flowchart direction, unquoted labels, unbalanced quotes/braces, bad ER relations, %%{init}%% themes and over-large flowcharts; accepts flowchart, sequenceDiagram, stateDiagram-v2, erDiagram, classDiagram and mindmap. Heuristic, not a full parse.",
+      inputSchema: DiagramInputSchema,
+      annotations: ro,
+    },
+    (args) => {
+      try {
+        if (args.source) {
+          return textResult(validateDiagrams(args.source, true));
+        }
+        const b = meta();
+        const t = s.task(idOf(b, args.id ?? ""));
+        return textResult(validateDiagrams(t.plan ?? "", false));
       } catch (err) {
         return errorResult(err);
       }
