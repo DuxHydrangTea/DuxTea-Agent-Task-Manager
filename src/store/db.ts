@@ -1,0 +1,440 @@
+import { Database } from "bun:sqlite";
+import {
+  ROLE_DONE,
+  ROLE_CLOSED,
+  closedColumn,
+  defaultColumns,
+  defaultLabels,
+  defaultPerms,
+} from "../shared/constants";
+import type { Column, Event, Project, Settings } from "../shared/types";
+import { ProjectStore, checkRoles, getColumns, insertColumn, putMeta } from "./store";
+
+const SCHEMA_STATEMENTS = [
+  `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, dir TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS columns (project TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, color TEXT NOT NULL,
+    wip INTEGER NOT NULL DEFAULT 0, pos INTEGER NOT NULL, role TEXT NOT NULL DEFAULT '', PRIMARY KEY (project, id))`,
+  `CREATE TABLE IF NOT EXISTS members (name TEXT PRIMARY KEY, color TEXT NOT NULL, agent INTEGER NOT NULL DEFAULT 0,
+    pos INTEGER NOT NULL DEFAULT 0, icon TEXT NOT NULL DEFAULT '')`,
+  `CREATE TABLE IF NOT EXISTS labels (project TEXT NOT NULL, name TEXT NOT NULL, color TEXT NOT NULL, pos INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (project, name))`,
+  `CREATE TABLE IF NOT EXISTS tasks (project TEXT NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, descr TEXT NOT NULL DEFAULT '',
+    col TEXT NOT NULL, priority TEXT NOT NULL, assignee TEXT NOT NULL DEFAULT '', due TEXT NOT NULL DEFAULT '',
+    labels TEXT NOT NULL DEFAULT '[]', checklist TEXT NOT NULL DEFAULT '[]', pos REAL NOT NULL, created INTEGER NOT NULL,
+    updated INTEGER NOT NULL, link TEXT NOT NULL DEFAULT '', human INTEGER NOT NULL DEFAULT 0, parent TEXT NOT NULL DEFAULT '',
+    plan TEXT NOT NULL DEFAULT '', plan_status TEXT NOT NULL DEFAULT '', plan_version INTEGER NOT NULL DEFAULT 0, plan_path TEXT NOT NULL DEFAULT '', plan_approved INTEGER NOT NULL DEFAULT 0, plan_updated INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (project, id))`,
+  `CREATE TABLE IF NOT EXISTS comments (id INTEGER PRIMARY KEY, project TEXT NOT NULL, task_id TEXT NOT NULL, who TEXT NOT NULL,
+    text TEXT NOT NULL, t INTEGER NOT NULL, quote TEXT NOT NULL DEFAULT '', prefix TEXT NOT NULL DEFAULT '', suffix TEXT NOT NULL DEFAULT '',
+    section TEXT NOT NULL DEFAULT '', plan_version INTEGER NOT NULL DEFAULT 0, reply_to INTEGER NOT NULL DEFAULT 0, resolved INTEGER NOT NULL DEFAULT 0)`,
+  `CREATE INDEX IF NOT EXISTS comments_task ON comments(project, task_id)`,
+  `CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, project TEXT NOT NULL, t INTEGER NOT NULL, who TEXT NOT NULL,
+    via TEXT NOT NULL, action TEXT NOT NULL, task_id TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '')`,
+  `CREATE INDEX IF NOT EXISTS events_project ON events(project, id)`,
+];
+
+export type NotifyFn = (project: string, event: Event) => void;
+export type ReconcileHook = (pid: string) => void;
+export type RefreshPlansHook = (pid: string) => void;
+
+export class KanbanDB {
+  readonly db: Database;
+  readonly path: string;
+  private readonly userMe: string;
+  private readonly seen = new Map<string, number>();
+
+  notify?: NotifyFn;
+  onReconcile?: ReconcileHook;
+  onRefreshPlans?: RefreshPlansHook;
+
+  private constructor(db: Database, path: string, me: string) {
+    this.db = db;
+    this.path = path;
+    this.userMe = me;
+  }
+
+  static open(path: string, me: string): KanbanDB {
+    const db = new Database(path, { create: true });
+    db.exec("PRAGMA journal_mode = WAL;");
+    db.exec("PRAGMA busy_timeout = 5000;");
+
+    const instance = new KanbanDB(db, path, me);
+    try {
+      for (const stmt of SCHEMA_STATEMENTS) {
+        db.exec(stmt);
+      }
+      instance.migrate();
+      instance.ensureMembers(me);
+      return instance;
+    } catch (err) {
+      db.close();
+      throw err;
+    }
+  }
+
+  me(): string {
+    return this.userMe;
+  }
+
+  close(): void {
+    this.db.close();
+  }
+
+  touch(agent: string): void {
+    this.seen.set(agent, Date.now());
+  }
+
+  seenCopy(): Record<string, number> {
+    const out: Record<string, number> = {};
+    for (const [k, v] of this.seen.entries()) {
+      out[k] = v;
+    }
+    return out;
+  }
+
+  publish(project: string, event: Event): void {
+    this.notify?.(project, event);
+  }
+
+  private migrate(): void {
+    const addTaskCol = (col: string, ddl: string) => `ALTER TABLE tasks ADD COLUMN ${col} ${ddl}`;
+    const addCommentCol = (col: string, ddl: string) => `ALTER TABLE comments ADD COLUMN ${col} ${ddl}`;
+    const steps: Array<{ probe: string; alters: string[] }> = [
+      {
+        probe: `SELECT role FROM columns LIMIT 0`,
+        alters: [`ALTER TABLE columns ADD COLUMN role TEXT NOT NULL DEFAULT ''`],
+      },
+      {
+        probe: `SELECT parent FROM tasks LIMIT 0`,
+        alters: [addTaskCol("parent", `TEXT NOT NULL DEFAULT ''`)],
+      },
+      {
+        probe: `SELECT plan FROM tasks LIMIT 0`,
+        alters: [
+          addTaskCol("plan", `TEXT NOT NULL DEFAULT ''`),
+          addTaskCol("plan_status", `TEXT NOT NULL DEFAULT ''`),
+          addTaskCol("plan_version", `INTEGER NOT NULL DEFAULT 0`),
+        ],
+      },
+      {
+        probe: `SELECT plan_path FROM tasks LIMIT 0`,
+        alters: [addTaskCol("plan_path", `TEXT NOT NULL DEFAULT ''`)],
+      },
+      {
+        probe: `SELECT plan_approved FROM tasks LIMIT 0`,
+        alters: [addTaskCol("plan_approved", `INTEGER NOT NULL DEFAULT 0`)],
+      },
+      {
+        probe: `SELECT plan_updated FROM tasks LIMIT 0`,
+        alters: [
+          addTaskCol("plan_updated", `INTEGER NOT NULL DEFAULT 0`),
+          `UPDATE tasks SET plan_updated=updated WHERE plan<>''`,
+        ],
+      },
+      {
+        probe: `SELECT quote FROM comments LIMIT 0`,
+        alters: [
+          addCommentCol("quote", `TEXT NOT NULL DEFAULT ''`),
+          addCommentCol("prefix", `TEXT NOT NULL DEFAULT ''`),
+          addCommentCol("suffix", `TEXT NOT NULL DEFAULT ''`),
+          addCommentCol("section", `TEXT NOT NULL DEFAULT ''`),
+          addCommentCol("plan_version", `INTEGER NOT NULL DEFAULT 0`),
+          addCommentCol("reply_to", `INTEGER NOT NULL DEFAULT 0`),
+          addCommentCol("resolved", `INTEGER NOT NULL DEFAULT 0`),
+        ],
+      },
+    ];
+
+    for (const step of steps) {
+      try {
+        this.db.query(step.probe).all();
+        continue;
+      } catch {
+        for (const alter of step.alters) {
+          this.db.exec(alter);
+        }
+      }
+    }
+
+    this.addColumnRoles();
+  }
+
+  private addColumnRoles(): void {
+    const key = "migrated:column-roles";
+    const row = this.db.query(`SELECT count(*) AS n FROM meta WHERE key=?`).get(key) as { n: number };
+    if (row.n > 0) return;
+
+    const tx = this.db.transaction(() => {
+      const pids = (this.db.query(`SELECT id FROM projects`).all() as Array<{ id: string }>).map(
+        (r) => r.id
+      );
+      for (const pid of pids) {
+        const cols = getColumns(this.db, pid);
+        if (cols.length === 0 || cols.some((c) => c.role !== "")) {
+          continue;
+        }
+        this.db
+          .query(`UPDATE columns SET role=? WHERE project=? AND id=?`)
+          .run(ROLE_DONE, pid, cols[cols.length - 1].id);
+        let closedId = ROLE_CLOSED;
+        for (let i = 2; cols.some((c) => c.id === closedId); i++) {
+          closedId = `${ROLE_CLOSED}-${i}`;
+        }
+        this.db.query(`UPDATE columns SET pos=pos+1 WHERE project=?`).run(pid);
+        insertColumn(this.db, pid, closedColumn(closedId), 0);
+      }
+      putMeta(this.db, key, 1);
+    });
+    tx();
+  }
+
+  private ensureMembers(me: string): void {
+    const countRow = this.db.query(`SELECT count(*) AS n FROM members`).get() as { n: number };
+    if (countRow.n === 0) {
+      const defaults = [
+        { name: "claude", color: "#d97757", agent: 1 },
+        { name: "codex", color: "#10a37f", agent: 1 },
+      ];
+      defaults.forEach((m, i) => {
+        this.db
+          .query(`INSERT INTO members(name,color,agent,pos) VALUES (?,?,?,?)`)
+          .run(m.name, m.color, m.agent, i + 1);
+      });
+    }
+    const meRow = this.db
+      .query(`SELECT count(*) AS n FROM members WHERE name=?`)
+      .get(me) as { n: number };
+    if (meRow.n === 0) {
+      this.db
+        .query(`INSERT INTO members(name,color,agent,pos) VALUES (?,?,0,0)`)
+        .run(me, "#c678dd");
+    }
+  }
+
+  projects(): Project[] {
+    const rows = this.db
+      .query(`SELECT id,name,dir,created FROM projects ORDER BY lower(name)`)
+      .all() as Array<{ id: string; name: string; dir: string; created: number }>;
+    return rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      ...(r.dir ? { dir: r.dir } : {}),
+      created: r.created,
+    }));
+  }
+
+  project(id: string): ProjectStore {
+    const row = this.db
+      .query(`SELECT count(*) AS n FROM projects WHERE id=?`)
+      .get(id) as { n: number };
+    if (row.n === 0) {
+      const valid = this.projects()
+        .map((p) => p.id)
+        .join(", ");
+      throw new Error(`unknown project ${JSON.stringify(id)}; valid: ${valid}`);
+    }
+    return new ProjectStore(this, id);
+  }
+
+  projectByDir(dir: string): Project | undefined {
+    const row = this.db
+      .query(`SELECT id,name,dir,created FROM projects WHERE dir=?`)
+      .get(dir) as { id: string; name: string; dir: string; created: number } | null;
+    if (!row) return undefined;
+    return {
+      id: row.id,
+      name: row.name,
+      ...(row.dir ? { dir: row.dir } : {}),
+      created: row.created,
+    };
+  }
+
+  addProject(name: string, dir = ""): Project {
+    const trimmed = name.trim();
+    if (!trimmed) {
+      throw new Error("project name is required");
+    }
+    if (dir) {
+      const existing = this.projectByDir(dir);
+      if (existing) return existing;
+    }
+    let base = trimmed
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+    if (!base) base = "project";
+    base = base.slice(0, 32);
+
+    const project: Project = {
+      id: base,
+      name: trimmed,
+      ...(dir ? { dir } : {}),
+      created: Date.now(),
+    };
+
+    this.write(() => {
+      let candidate = base;
+      for (let n = 2; ; n++) {
+        const c = this.db
+          .query(`SELECT count(*) AS n FROM projects WHERE id=?`)
+          .get(candidate) as { n: number };
+        if (c.n === 0) break;
+        candidate = `${base}-${n}`;
+      }
+      project.id = candidate;
+      this.db
+        .query(`INSERT INTO projects VALUES (?,?,?,?)`)
+        .run(project.id, project.name, dir, project.created);
+      this.seedProject(project.id);
+      return {
+        pid: project.id,
+        event: {
+          id: 0,
+          t: 0,
+          who: this.userMe,
+          via: "ui",
+          action: "created project",
+          detail: project.name,
+        },
+      };
+    });
+
+    this.publish("", {
+      id: 0,
+      t: Date.now(),
+      who: this.userMe,
+      via: "ui",
+      action: "projects changed",
+    });
+
+    return project;
+  }
+
+  private seedProject(pid: string): void {
+    const cols = defaultColumns();
+    checkRoles(cols);
+    cols.forEach((c: Column, idx: number) => insertColumn(this.db, pid, c, idx));
+
+    defaultLabels().forEach((l, idx) => {
+      this.db.query(`INSERT INTO labels VALUES (?,?,?,?)`).run(pid, l.name, l.color, idx);
+    });
+
+    const settings: Omit<Settings, "board" | "me"> & { board?: string; me?: string } = {
+      prefix: "KB",
+      defaultCol: "todo",
+      defaultAssignee: "",
+      archiveDays: 0,
+      perms: defaultPerms(),
+    };
+    putMeta(this.db, `settings:${pid}`, settings);
+  }
+
+  renameProject(id: string, name: string): void {
+    const trimmed = name.trim();
+    if (!trimmed || trimmed.length > 64) {
+      throw new Error("project name must be 1-64 characters");
+    }
+    this.write(() => {
+      const row = this.db
+        .query(`SELECT name FROM projects WHERE id=?`)
+        .get(id) as { name: string } | null;
+      if (!row) {
+        throw new Error(`unknown project ${JSON.stringify(id)}`);
+      }
+      this.db.query(`UPDATE projects SET name=? WHERE id=?`).run(trimmed, id);
+      return {
+        pid: id,
+        event: {
+          id: 0,
+          t: 0,
+          who: this.userMe,
+          via: "ui",
+          action: "renamed project",
+          detail: `${row.name} → ${trimmed}`,
+        },
+      };
+    });
+    this.publish("", {
+      id: 0,
+      t: Date.now(),
+      who: this.userMe,
+      via: "ui",
+      action: "projects changed",
+    });
+  }
+
+  removeProject(id: string): void {
+    this.write(() => {
+      const row = this.db.query(`SELECT count(*) AS n FROM projects`).get() as { n: number };
+      if (row.n <= 1) {
+        throw new Error("can't remove the last project");
+      }
+      for (const q of [
+        `DELETE FROM comments WHERE project=?`,
+        `DELETE FROM tasks WHERE project=?`,
+        `DELETE FROM columns WHERE project=?`,
+        `DELETE FROM labels WHERE project=?`,
+        `DELETE FROM events WHERE project=?`,
+        `DELETE FROM projects WHERE id=?`,
+      ]) {
+        this.db.query(q).run(id);
+      }
+      this.db
+        .query(`DELETE FROM meta WHERE key IN (?,?)`)
+        .run(`settings:${id}`, `seq:${id}`);
+      return {
+        pid: "",
+        event: { id: 0, t: 0, who: this.userMe, via: "ui", action: "" },
+      };
+    });
+    this.publish("", {
+      id: 0,
+      t: Date.now(),
+      who: this.userMe,
+      via: "ui",
+      action: "projects changed",
+    });
+  }
+
+  reconcile(pid: string): void {
+    this.onReconcile?.(pid);
+  }
+
+  /**
+   * Executes `fn` inside a SQLite transaction, persists any non-empty event,
+   * reconciles external files, and publishes the event after commit.
+   */
+  write<T>(fn: () => { pid: string; event: Event; result?: T }): T {
+    let outcome!: { pid: string; event: Event; result?: T };
+    const tx = this.db.transaction(() => {
+      outcome = fn();
+      if (outcome.event.action) {
+        outcome.event.t = Date.now();
+        const res = this.db
+          .query(
+            `INSERT INTO events(project,t,who,via,action,task_id,detail) VALUES (?,?,?,?,?,?,?)`
+          )
+          .run(
+            outcome.pid,
+            outcome.event.t,
+            outcome.event.who,
+            outcome.event.via,
+            outcome.event.action,
+            outcome.event.taskId ?? "",
+            outcome.event.detail ?? ""
+          );
+        outcome.event.id = Number(res.lastInsertRowid);
+      }
+    });
+    tx();
+
+    if (outcome.pid) {
+      this.reconcile(outcome.pid);
+    }
+    if (outcome.event.action) {
+      this.publish(outcome.pid, outcome.event);
+    }
+    return outcome.result as T;
+  }
+}

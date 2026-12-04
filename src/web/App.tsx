@@ -1,67 +1,64 @@
-import { Show, createResource } from "solid-js";
-
-interface HealthResponse {
-  ok: boolean;
-  name: string;
-  runtime: string;
-}
-
-async function fetchHealth(): Promise<HealthResponse> {
-  const res = await fetch("/api/health");
-  if (!res.ok) {
-    throw new Error(`HTTP ${res.status}`);
-  }
-  return (await res.json()) as HealthResponse;
-}
+import { onCleanup, onMount } from "solid-js";
+import { Board } from "./components/Board";
+import { Header } from "./components/Header";
+import { ProjectsSidebar } from "./components/ProjectsSidebar";
+import { TaskDrawer } from "./components/TaskDrawer";
+import { bootApp, closeTask, projOpen, routeFromHash, toastMsg, toggleProjects } from "./state/board";
 
 export default function App() {
-  const [health] = createResource(fetchHealth);
+  onMount(() => {
+    void bootApp();
+    const onHash = () => routeFromHash();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeTask();
+    };
+    window.addEventListener("hashchange", onHash);
+    window.addEventListener("keydown", onKey);
+    onCleanup(() => {
+      window.removeEventListener("hashchange", onHash);
+      window.removeEventListener("keydown", onKey);
+    });
+  });
 
   return (
-    <main
-      style={{
-        "min-height": "100vh",
-        margin: "0",
-        display: "grid",
-        "place-items": "center",
-        background: "#111317",
-        color: "#e6edf3",
-        "font-family":
-          "ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
-      }}
-    >
-      <section
-        style={{
-          display: "flex",
-          "flex-direction": "column",
-          "align-items": "center",
-          gap: "14px",
-          padding: "32px 40px",
-          "border-radius": "14px",
-          background: "#181b20",
-          border: "1px solid rgba(255,255,255,0.08)",
-        }}
-      >
-        <img src="/logo.svg" width="56" height="56" alt="agent-kanban logo" />
-        <h1 style={{ margin: "0", "font-size": "22px", "font-weight": "600" }}>agent-kanban</h1>
-        <p style={{ margin: "0", "font-size": "14px", color: "#9aa4b2" }}>
-          <Show
-            when={!health.loading}
-            fallback={<span>Connecting to Bun backend...</span>}
+    <>
+      <nav class="rail" aria-label="Navigation">
+        <button
+          type="button"
+          class={projOpen() ? "on" : ""}
+          title="Projects"
+          onClick={() => toggleProjects()}
+        >
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
           >
-            <Show
-              when={!health.error && health()}
-              fallback={<span style={{ color: "#e06c75" }}>Backend offline</span>}
-            >
-              {(data) => (
-                <span style={{ color: "#98c379" }}>
-                  Connected ({data().runtime} runtime · status ok)
-                </span>
-              )}
-            </Show>
-          </Show>
-        </p>
-      </section>
-    </main>
+            <path d="M3 6a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+          </svg>
+        </button>
+        <div class="fill" />
+      </nav>
+
+      <ProjectsSidebar />
+
+      <div class="app">
+        <Header />
+        <main>
+          <Board />
+        </main>
+      </div>
+
+      <TaskDrawer />
+
+      <div class={`toast ${toastMsg() ? "show" : ""}`} role="alert">
+        {toastMsg()}
+      </div>
+    </>
   );
 }

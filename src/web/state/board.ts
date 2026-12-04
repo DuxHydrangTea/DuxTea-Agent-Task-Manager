@@ -1,0 +1,339 @@
+import { createSignal } from "solid-js";
+import { createStore, reconcile } from "solid-js/store";
+import { ROLE_CLOSED, ROLE_DONE } from "../../shared/constants";
+import type { Board, Member, ProjectSummary, Task } from "../../shared/types";
+
+export const PRIO_ORDER: Record<string, number> = {
+  urgent: 0,
+  high: 1,
+  medium: 2,
+  low: 3,
+};
+
+export const PRIO_COLOR: Record<string, string> = {
+  urgent: "var(--p-urgent)",
+  high: "var(--p-high)",
+  medium: "var(--p-med)",
+  low: "var(--p-low)",
+};
+
+const EMPTY_BOARD: Board = {
+  project: { id: "", name: "", created: 0 },
+  settings: {
+    board: "",
+    prefix: "KB",
+    defaultCol: "todo",
+    defaultAssignee: "",
+    archiveDays: 0,
+    me: "",
+    perms: {},
+  },
+  columns: [],
+  members: [],
+  labels: [],
+  priorities: ["urgent", "high", "medium", "low"],
+  tasks: [],
+  events: [],
+  seen: {},
+  db: "",
+};
+
+const ls = {
+  get(key: string): string | null {
+    try {
+      return localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  },
+  set(key: string, val: string | null) {
+    try {
+      if (val === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, val);
+    } catch {
+      // ignore storage errors
+    }
+  },
+};
+
+const [boardState, setBoardState] = createStore<Board>(structuredClone(EMPTY_BOARD));
+const [projects, setProjects] = createSignal<ProjectSummary[]>([]);
+const [projId, setProjId] = createSignal<string>("");
+const [openTaskId, setOpenTaskId] = createSignal<string | null>(null);
+const [projOpen, setProjOpen] = createSignal<boolean>(ls.get("kanban:projects") === "1");
+const [online, setOnline] = createSignal<boolean | null>(null);
+const [savedLabel, setSavedLabel] = createSignal<string>("");
+const [liveSaved, setLiveSaved] = createSignal<boolean>(false);
+const [toastMsg, setToastMsg] = createSignal<string>("");
+const [filterText, setFilterText] = createSignal<string>("");
+const [filterWho, setFilterWho] = createSignal<string>("");
+const [sortMode, setSortMode] = createSignal<string>("updated");
+
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
+export function showToast(msg: string) {
+  setToastMsg(msg);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => setToastMsg(""), 5000);
+}
+
+const pending = new Map<string, { fn: () => void; t: ReturnType<typeof setTimeout> }>();
+export function later(key: string, fn: () => void, ms = 500) {
+  const prev = pending.get(key);
+  if (prev) clearTimeout(prev.t);
+  pending.set(key, {
+    fn,
+    t: setTimeout(() => {
+      pending.delete(key);
+      fn();
+    }, ms),
+  });
+}
+
+export function flush(key: string) {
+  const item = pending.get(key);
+  if (item) {
+    clearTimeout(item.t);
+    pending.delete(key);
+    item.fn();
+  }
+}
+
+export async function postJson<T = unknown>(url: string, body?: unknown): Promise<T> {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body ?? {}),
+  });
+  const data = (await res.json().catch(() => ({}))) as { error?: string } & T;
+  if (!res.ok) {
+    const msg = data.error || res.statusText;
+    showToast(msg);
+    throw new Error(msg);
+  }
+  return data;
+}
+
+export async function apiOp<T = unknown>(op: string, body?: unknown): Promise<T> {
+  const pid = projId();
+  const data = await postJson<T>(`/api/p/${encodeURIComponent(pid)}/${op}`, body);
+  setSavedLabel(`Saved · ${new Date().toLocaleTimeString()}`);
+  setLiveSaved(true);
+  setTimeout(() => setLiveSaved(false), 1200);
+  return data;
+}
+
+export async function saveAndReload(op: string, body?: unknown) {
+  try {
+    await apiOp(op, body);
+  } catch {
+    // toast already shown
+  }
+  await loadBoard();
+}
+
+let reqSeq = 0;
+let appliedSeq = 0;
+
+export async function loadBoard() {
+  const pid = projId();
+  if (!pid) return;
+  const my = ++reqSeq;
+  const res = await fetch(`/api/p/${encodeURIComponent(pid)}/board`);
+  const data = (await res.json()) as Board & { error?: string };
+  if (my < appliedSeq) return;
+  if (!res.ok) {
+    showToast(data.error || "Project not found");
+    const other = projects().find((p) => p.id !== pid);
+    if (other) await switchProject(other.id);
+    return;
+  }
+  appliedSeq = my;
+  setBoardState(reconcile(data));
+  setOnline(true);
+}
+
+export async function loadProjects() {
+  const res = await fetch("/api/projects");
+  const data = (await res.json()) as { projects?: ProjectSummary[] };
+  setProjects(data.projects ?? []);
+}
+
+export function readHash(): string {
+  return decodeURIComponent(location.hash.slice(1));
+}
+
+export function setHash(...parts: string[]) {
+  const target = parts.join("/");
+  if (readHash() !== target) {
+    history.pushState(null, "", `#${parts.map(encodeURIComponent).join("/")}`);
+  }
+}
+
+export async function switchProject(pid: string, fromRoute = false) {
+  if (!pid || !projects().some((p) => p.id === pid)) return;
+  if (openTaskId()) closeTask();
+  setProjId(pid);
+  ls.set("kanban:project", pid);
+  setFilterText("");
+  await loadBoard();
+  if (!fromRoute) setHash(pid);
+}
+
+export function toggleProjects(on = !projOpen()) {
+  setProjOpen(on);
+  ls.set("kanban:projects", on ? "1" : null);
+}
+
+export async function addProject(name: string, dir = "") {
+  const created = await postJson<ProjectSummary>("/api/projects/add", { name, dir });
+  await loadProjects();
+  await switchProject(created.id);
+}
+
+export async function renameProject(pid: string, name: string) {
+  const trimmed = name.trim();
+  if (!trimmed) return;
+  await postJson("/api/projects/rename", { id: pid, name: trimmed });
+  await loadProjects();
+  if (pid === projId()) {
+    await loadBoard();
+  }
+}
+
+export async function deleteProject(pid: string) {
+  const p = projects().find((x) => x.id === pid);
+  if (!p) return;
+  if (projects().length <= 1) {
+    showToast("Can't delete the last project");
+    return;
+  }
+  if (prompt(`Type "${p.name}" to delete this project and all ${p.total} of its tasks`) !== p.name) {
+    return;
+  }
+  await postJson("/api/projects/remove", { id: pid });
+  await loadProjects();
+  if (pid === projId() && projects()[0]) {
+    await switchProject(projects()[0].id);
+  }
+}
+
+export function openTask(id: string) {
+  setOpenTaskId(id);
+  setHash(projId(), id);
+}
+
+export function closeTask() {
+  const id = openTaskId();
+  if (id) {
+    flush(`title:${id}`);
+    flush(`desc:${id}`);
+  }
+  setOpenTaskId(null);
+  setHash(projId());
+}
+
+export function routeFromHash() {
+  const [hp, second] = readHash().split("/");
+  if (hp && hp !== projId() && projects().some((p) => p.id === hp)) {
+    void switchProject(hp, true).then(() => {
+      if (second && boardState.tasks.some((t) => t.id === second)) {
+        setOpenTaskId(second);
+      }
+    });
+    return;
+  }
+  if (second && boardState.tasks.some((t) => t.id === second)) {
+    setOpenTaskId(second);
+  } else if (!second && openTaskId()) {
+    setOpenTaskId(null);
+  }
+}
+
+export async function bootApp() {
+  try {
+    await loadProjects();
+    const [hp] = readHash().split("/");
+    const initial =
+      [hp, projId(), ls.get("kanban:project")].find(
+        (id) => id && projects().some((p) => p.id === id)
+      ) || projects()[0]?.id;
+    if (!initial) {
+      showToast("No projects yet: add one from the folder icon");
+      return;
+    }
+    setProjId(initial);
+    ls.set("kanban:project", initial);
+    await loadBoard();
+    routeFromHash();
+  } catch (err) {
+    setOnline(false);
+    showToast((err as Error).message || "Failed to connect to backend");
+  }
+}
+
+export function memberByName(name?: string): Member | undefined {
+  if (!name) return undefined;
+  return boardState.members.find((m) => m.name === name);
+}
+
+export function labelColor(name: string): string {
+  return boardState.labels.find((l) => l.name === name)?.color || "var(--accent)";
+}
+
+export function doneColumnId(): string | undefined {
+  const explicit = boardState.columns.find((c) => c.role === ROLE_DONE);
+  if (explicit) return explicit.id;
+  for (let i = boardState.columns.length - 1; i >= 0; i--) {
+    if (boardState.columns[i].role !== ROLE_CLOSED) return boardState.columns[i].id;
+  }
+  return undefined;
+}
+
+export function isFinished(t: Task): boolean {
+  if (t.column === doneColumnId()) return true;
+  return boardState.columns.some((c) => c.role === ROLE_CLOSED && c.id === t.column);
+}
+
+export function isArchived(t: Task): boolean {
+  return (
+    boardState.settings.archiveDays > 0 &&
+    isFinished(t) &&
+    Date.now() - t.updated > boardState.settings.archiveDays * 86_400_000
+  );
+}
+
+export function subtasksOf(parentId: string): Task[] {
+  return boardState.tasks
+    .filter((t) => t.parent === parentId)
+    .sort((a, b) => a.created - b.created);
+}
+
+export function isTopLevel(t: Task): boolean {
+  return !t.parent || !boardState.tasks.some((x) => x.id === t.parent);
+}
+
+export function projColor(id: string): string {
+  let h = 0;
+  for (const ch of id) {
+    h = (h * 31 + ch.charCodeAt(0)) % 360;
+  }
+  return `hsl(${h} 50% 50%)`;
+}
+
+export {
+  boardState,
+  filterText,
+  filterWho,
+  liveSaved,
+  online,
+  openTaskId,
+  projId,
+  projOpen,
+  projects,
+  savedLabel,
+  setFilterText,
+  setFilterWho,
+  setSortMode,
+  sortMode,
+  toastMsg,
+};

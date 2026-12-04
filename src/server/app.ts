@@ -1,11 +1,149 @@
 import { Hono } from "hono";
+import type { MoveInput, ProjectSummary, TaskInput, TaskPatch } from "../shared/types";
+import type { KanbanDB } from "../store/db";
+import type { ProjectStore } from "../store/store";
+import { localOnly } from "./middleware";
+
+type OpFn = (store: ProjectStore, who: string, body: unknown) => unknown;
+
+const ops: Record<string, OpFn> = {
+  create_task: (s, who, body) => s.createTask(who, "ui", body as TaskInput),
+  update_task: (s, who, body) => s.updateTask(who, "ui", body as TaskPatch),
+  move_task: (s, who, body) => s.moveTask(who, "ui", body as MoveInput),
+  delete_task: (s, who, body) => {
+    const { id } = (body ?? {}) as { id?: string };
+    s.deleteTask(who, "ui", id ?? "");
+    return null;
+  },
+  set_human: (s, who, body) => {
+    const { id, human } = (body ?? {}) as { id?: string; human?: boolean };
+    return s.updateTask(who, "ui", { id: id ?? "", human: Boolean(human) });
+  },
+};
+
+const MAX_META_BODY = 1 << 20; // 1 MiB
+const MAX_OP_BODY = 20 << 20; // 20 MiB
+
+async function readJsonBody(req: Request, maxBytes: number): Promise<unknown> {
+  const lenHeader = req.headers.get("content-length");
+  if (lenHeader && Number(lenHeader) > maxBytes) {
+    throw new Error("request body too large");
+  }
+  const buf = await req.arrayBuffer();
+  if (buf.byteLength > maxBytes) {
+    throw new Error("request body too large");
+  }
+  if (buf.byteLength === 0) return {};
+  return JSON.parse(new TextDecoder().decode(buf));
+}
 
 /** Creates the Hono application instance with core HTTP routes. */
-export function createApp(): Hono {
+export function createApp(db?: KanbanDB): Hono {
   const app = new Hono();
+
+  app.use("*", localOnly);
 
   app.get("/api/health", (c) => {
     return c.json({ ok: true, name: "agent-kanban", runtime: "bun" });
+  });
+
+  if (!db) {
+    return app;
+  }
+
+  app.get("/api/projects", (c) => {
+    try {
+      const projects = db.projects();
+      const out: ProjectSummary[] = projects.map((p) => {
+        try {
+          const store = db.project(p.id);
+          const { open, total } = store.counts();
+          return { ...p, open, total };
+        } catch {
+          return { ...p, open: 0, total: 0 };
+        }
+      });
+      return c.json({ projects: out });
+    } catch (err) {
+      return c.json({ error: (err as Error).message }, 400);
+    }
+  });
+
+  app.post("/api/projects/add", async (c) => {
+    try {
+      const body = (await readJsonBody(c.req.raw, MAX_META_BODY)) as {
+        name?: string;
+        dir?: string;
+      };
+      const project = db.addProject(body.name ?? "", body.dir ?? "");
+      return c.json(project);
+    } catch (err) {
+      return c.json({ error: (err as Error).message }, 400);
+    }
+  });
+
+  app.post("/api/projects/rename", async (c) => {
+    try {
+      const body = (await readJsonBody(c.req.raw, MAX_META_BODY)) as {
+        id?: string;
+        name?: string;
+      };
+      db.renameProject(body.id ?? "", body.name ?? "");
+      return c.json({ ok: true });
+    } catch (err) {
+      return c.json({ error: (err as Error).message }, 400);
+    }
+  });
+
+  app.post("/api/projects/remove", async (c) => {
+    try {
+      const body = (await readJsonBody(c.req.raw, MAX_META_BODY)) as { id?: string };
+      db.removeProject(body.id ?? "");
+      return c.json({ ok: true });
+    } catch (err) {
+      return c.json({ error: (err as Error).message }, 400);
+    }
+  });
+
+  app.get("/api/p/:pid/board", (c) => {
+    let store: ProjectStore;
+    try {
+      store = db.project(c.req.param("pid"));
+    } catch (err) {
+      return c.json({ error: (err as Error).message }, 404);
+    }
+    try {
+      const board = store.board();
+      for (const task of board.tasks) {
+        if (task.planFormat === "html") {
+          task.plan = "";
+        }
+      }
+      return c.json(board);
+    } catch (err) {
+      return c.json({ error: (err as Error).message }, 400);
+    }
+  });
+
+  app.post("/api/p/:pid/:op", async (c) => {
+    let store: ProjectStore;
+    try {
+      store = db.project(c.req.param("pid"));
+    } catch (err) {
+      return c.json({ error: (err as Error).message }, 404);
+    }
+    const opName = c.req.param("op");
+    const fn = ops[opName];
+    if (!fn) {
+      return c.text("unknown op", 404);
+    }
+    try {
+      const body = await readJsonBody(c.req.raw, MAX_OP_BODY);
+      const out = fn(store, db.me(), body);
+      return c.json(out ?? { ok: true });
+    } catch (err) {
+      return c.json({ error: (err as Error).message }, 400);
+    }
   });
 
   return app;

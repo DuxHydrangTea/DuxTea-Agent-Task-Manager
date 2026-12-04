@@ -1,0 +1,41 @@
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f5f3ef, #0c0c0b);
+  --panel: light-dark(#fcfbf8, #121211);
+  --col: light-dark(#edeae4, #171716);
+  --card: light-dark(#fefdfa, #1d1c1b);
+  --hover: light-dark(#f1eee8, #252321);
+  --rail: light-dark(#eae6df, #080807);
+  --text: light-dark(#1c1a18, #e1dfda);
+  --muted: light-dark(#6e6961, #88847f);
+  --border: light-dark(#e3ded6, #2c2a28);
+  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --accent-def: light-dark(#5b5bd6, #61afef);
+  --accent: var(--accent-def);
+  --accent-soft: light-dark(#ececfd, rgba(97, 175, 239, 0.16));
+  --drop: light-dark(rgba(91, 91, 214, 0.1), rgba(97, 175, 239, 0.12));
+  --shadow: 0 1px 2px light-dark(rgba(16, 24, 40, 0.06), rgba(0, 0, 0, 0.6)),
+    0 1px 3px light-dark(rgba(16, 24, 40, 0.08), transparent);
+  --p-urgent: light-dark(#e5484d, #e06c75);
+  --p-high: light-dark(#f76b15, #d19a66);
+  --p-med: light-dark(#ffb224, #e5c07b);
+  --p-low: light-dark(#8b8d98, #5c6370);
+  --ok: light-dark(#30a46c, #98c379);
+  --plan-dev: light-dark(#086358, #2e7f89);
+  --hk: light-dark(#a626a4, #c678dd);
+  --hs: light-dark(#50a14f, #98c379);
+  --hn: light-dark(#986801, #d19a66);
+  --hc: light-dark(#a0a1a7, #7f848e);
+  --ht: light-dark(#4078f2, #61afef);
+  --hb: light-dark(#c18401, #e5c07b);
+  --hl: light-dark(#0184bc, #56b6c2);
+  --hv: light-dark(#e45649, #e06c75);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}

@@ -1,11 +1,14 @@
+import { mkdirSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { createApp } from "../server/app";
+import { KanbanDB } from "../store/db";
 
 interface AddrParts {
   hostname: string;
   port: number;
 }
 
-/** Parses an address string like "127.0.0.1:7777" or "[::1]:7777". */
 function parseAddr(raw: string): AddrParts {
   const value = raw.trim();
   if (value.startsWith("[")) {
@@ -29,23 +32,68 @@ function parseAddr(raw: string): AddrParts {
   };
 }
 
-function readAddrArg(args: string[]): string {
+function readFlag(args: string[], name: string): string | undefined {
+  const prefix = `--${name}=`;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
-    if (arg === "--addr" && i + 1 < args.length) {
+    if (arg === `--${name}` && i + 1 < args.length) {
       return args[i + 1];
     }
-    if (arg.startsWith("--addr=")) {
-      return arg.slice("--addr=".length);
+    if (arg.startsWith(prefix)) {
+      return arg.slice(prefix.length);
     }
   }
-  return process.env.AGENT_KANBAN_ADDR || "127.0.0.1:7777";
+  return undefined;
+}
+
+function defaultConfigDir(): string {
+  const envDir = process.env.AGENT_KANBAN_CONFIG_PATH;
+  if (envDir) return path.resolve(envDir);
+  if (process.platform === "win32" && process.env.APPDATA) {
+    return path.join(process.env.APPDATA, "kanban");
+  }
+  if (process.platform === "darwin") {
+    return path.join(os.homedir(), "Library", "Application Support", "kanban");
+  }
+  return path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "kanban");
+}
+
+function currentProjectInfo(): { dir: string; name: string } {
+  const cwd = process.cwd();
+  const proc = Bun.spawnSync(["git", "rev-parse", "--show-toplevel"], {
+    cwd,
+    stdout: "pipe",
+    stderr: "ignore",
+  });
+  const dir = proc.exitCode === 0 ? proc.stdout.toString().trim() || cwd : cwd;
+  return { dir, name: path.basename(dir) || "project" };
+}
+
+function currentUser(): string {
+  try {
+    return os.userInfo().username || "human";
+  } catch {
+    return process.env.USER || process.env.USERNAME || "human";
+  }
 }
 
 function main() {
-  const rawAddr = readAddrArg(Bun.argv.slice(2));
+  const args = Bun.argv.slice(2);
+  const rawAddr = readFlag(args, "addr") || process.env.AGENT_KANBAN_ADDR || "127.0.0.1:7777";
+  const cfgDir = defaultConfigDir();
+  mkdirSync(cfgDir, { recursive: true });
+  const dbPath =
+    readFlag(args, "db") || process.env.AGENT_KANBAN_DB || path.join(cfgDir, "kanban.db");
+  mkdirSync(path.dirname(path.resolve(dbPath)), { recursive: true });
+
+  const db = KanbanDB.open(dbPath, currentUser());
+  const { dir, name } = currentProjectInfo();
+  if (!db.projectByDir(dir)) {
+    db.addProject(name, dir);
+  }
+
   const { hostname, port } = parseAddr(rawAddr);
-  const app = createApp();
+  const app = createApp(db);
 
   const server = Bun.serve({
     hostname,

@@ -1,0 +1,112 @@
+import type { Column, Label } from "./types";
+
+export const PRIORITIES = ["urgent", "high", "medium", "low"] as const;
+
+export const PERM_NAMES: Record<string, string> = {
+  create: "create tasks",
+  edit: "edit tasks",
+  move: "move tasks between columns",
+  finish: "move tasks to the done column",
+  close: "close tasks (won't do)",
+  comment: "comment",
+  delete: "delete tasks",
+};
+
+export const ROLE_DONE = "done";
+export const ROLE_CLOSED = "closed";
+
+export const PLAN_STATUSES = [
+  "draft",
+  "awaiting",
+  "approved",
+  "implemented",
+  "implemented-deviations",
+  "superseded",
+] as const;
+
+export const PLAN_APPROVED = "approved";
+export const PLAN_STORAGE_FILES = "files";
+export const TICKET_STORAGE_FILES = "files";
+
+export const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+export const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export const ACCENTS: ReadonlyArray<readonly [string, string]> = [
+  ["Blue", "#3b82f6"],
+  ["Indigo", "#6366f1"],
+  ["Violet", "#8b5cf6"],
+  ["Pink", "#ec4899"],
+  ["Rose", "#f43f5e"],
+  ["Orange", "#f97316"],
+  ["Amber", "#f59e0b"],
+  ["Emerald", "#10b981"],
+  ["Teal", "#14b8a6"],
+  ["Sky", "#0ea5e9"],
+  ["Grey", "#71717a"],
+];
+
+export function closedColumn(id = ROLE_CLOSED): Column {
+  return { id, name: "Not planned", color: "#7f848e", role: ROLE_CLOSED };
+}
+
+export function defaultColumns(): Column[] {
+  return [
+    closedColumn(ROLE_CLOSED),
+    { id: "todo", name: "Todo", color: "#61afef", role: "" },
+    { id: "doing", name: "In Progress", color: "#d19a66", wip: 3, role: "" },
+    { id: "review", name: "Review", color: "#e5c07b", role: "" },
+    { id: "done", name: "Done", color: "#98c379", role: ROLE_DONE },
+  ];
+}
+
+export function defaultLabels(): Omit<Label, "tasks">[] {
+  return [
+    { name: "bug", color: "#e06c75" },
+    { name: "feature", color: "#61afef" },
+    { name: "docs", color: "#7f848e" },
+    { name: "chore", color: "#56b6c2" },
+  ];
+}
+
+export function defaultPerms(): Record<string, boolean> {
+  return {
+    create: true,
+    edit: true,
+    move: true,
+    finish: false,
+    close: false,
+    comment: true,
+    delete: false,
+  };
+}
+
+/** Returns the column with the done role, else the last column that isn't closed. */
+export function doneColumn(cols: Column[]): Column | undefined {
+  const explicit = cols.find((c) => c.role === ROLE_DONE);
+  if (explicit) return explicit;
+  for (let i = cols.length - 1; i >= 0; i--) {
+    if (cols[i].role !== ROLE_CLOSED) return cols[i];
+  }
+  return undefined;
+}
+
+/** Returns the column with the closed role, if the board has one. */
+export function closedColumnIn(cols: Column[]): Column | undefined {
+  return cols.find((c) => c.role === ROLE_CLOSED);
+}
+
+/** Returns the first column that is neither done nor closed. */
+export function startColumn(cols: Column[]): Column | undefined {
+  const fin = finishedSet(cols);
+  return cols.find((c) => !fin.has(c.id));
+}
+
+/** Returns the set of column ids whose tasks are no longer open (done and closed). */
+export function finishedSet(cols: Column[]): Set<string> {
+  const set = new Set<string>();
+  const done = doneColumn(cols);
+  if (done) set.add(done.id);
+  const closed = closedColumnIn(cols);
+  if (closed) set.add(closed.id);
+  return set;
+}

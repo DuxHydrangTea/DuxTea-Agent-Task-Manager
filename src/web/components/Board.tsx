@@ -1,0 +1,252 @@
+import { For, Show, createMemo, createSignal } from "solid-js";
+import { ROLE_CLOSED } from "../../shared/constants";
+import type { Task } from "../../shared/types";
+import {
+  PRIO_COLOR,
+  PRIO_ORDER,
+  boardState,
+  isArchived,
+  isFinished,
+  isTopLevel,
+  labelColor,
+  memberByName,
+  openTask,
+  openTaskId,
+  saveAndReload,
+  sortMode,
+  subtasksOf,
+} from "../state/board";
+import { Avatar } from "./Icon";
+
+export function Board() {
+  const [dragId, setDragId] = createSignal<string | null>(null);
+  const [overCol, setOverCol] = createSignal<string | null>(null);
+  const [quickCol, setQuickCol] = createSignal<string | null>(null);
+  const [quickTitle, setQuickTitle] = createSignal("");
+
+  const closedColIds = createMemo(
+    () => new Set(boardState.columns.filter((c) => c.role === ROLE_CLOSED).map((c) => c.id))
+  );
+
+  function sortTasks(list: Task[]): Task[] {
+    const arr = [...list];
+    const mode = sortMode();
+    if (mode === "manual") return arr.sort((a, b) => a.pos - b.pos);
+    if (mode === "priority") {
+      return arr.sort(
+        (a, b) => (PRIO_ORDER[a.priority] ?? 9) - (PRIO_ORDER[b.priority] ?? 9) || a.pos - b.pos
+      );
+    }
+    if (mode === "created") return arr.sort((a, b) => b.created - a.created);
+    return arr.sort((a, b) => b.updated - a.updated);
+  }
+
+  function columnTasks(colId: string): Task[] {
+    const visible = boardState.tasks.filter(
+      (t) => t.column === colId && isTopLevel(t) && !isArchived(t)
+    );
+    return sortTasks(visible);
+  }
+
+  async function onDropColumn(colId: string, beforeId?: string) {
+    const id = dragId();
+    setDragId(null);
+    setOverCol(null);
+    if (!id || id === beforeId) return;
+    await saveAndReload("move_task", {
+      id,
+      column: colId,
+      ...(beforeId ? { before: beforeId } : {}),
+    });
+  }
+
+  async function submitQuick(colId: string) {
+    const title = quickTitle().trim();
+    setQuickCol(null);
+    setQuickTitle("");
+    if (!title) return;
+    await saveAndReload("create_task", { title, column: colId });
+  }
+
+  return (
+    <div class="board">
+      <For each={boardState.columns}>
+        {(col) => {
+          const tasks = () => columnTasks(col.id);
+          const overWip = () => Boolean(col.wip && col.wip > 0 && tasks().length > col.wip);
+
+          return (
+            <section class="column">
+              <div class="col-head">
+                <span class="swatch" style={{ background: col.color }} />
+                <span>{col.name}</span>
+                <span class="count">{tasks().length}</span>
+                <Show when={col.wip && col.wip > 0}>
+                  <span class={`wip ${overWip() ? "over" : ""}`}>
+                    WIP {tasks().length}/{col.wip}
+                  </span>
+                </Show>
+              </div>
+
+              <div
+                class={`cards ${overCol() === col.id ? "over" : ""}`}
+                onDragOver={(e) => {
+                  if (!dragId()) return;
+                  e.preventDefault();
+                  setOverCol(col.id);
+                }}
+                onDragLeave={() => {
+                  if (overCol() === col.id) setOverCol(null);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  void onDropColumn(col.id);
+                }}
+              >
+                <Show
+                  when={tasks().length > 0}
+                  fallback={<div class="empty">No tasks</div>}
+                >
+                  <For each={tasks()}>
+                    {(t) => {
+                      const subs = () => subtasksOf(t.id);
+                      const doneChecks = () => t.checklist.filter((c) => c.done).length;
+                      const assignee = () => memberByName(t.assignee);
+                      const isClosed = () => closedColIds().has(t.column);
+
+                      return (
+                        <article
+                          class={`card ${openTaskId() === t.id ? "sel" : ""} ${
+                            dragId() === t.id ? "dragging" : ""
+                          } ${isClosed() ? "closed" : ""}`}
+                          draggable={true}
+                          onDragStart={() => setDragId(t.id)}
+                          onDragEnd={() => {
+                            setDragId(null);
+                            setOverCol(null);
+                          }}
+                          onDragOver={(e) => {
+                            if (!dragId() || dragId() === t.id) return;
+                            e.preventDefault();
+                            setOverCol(col.id);
+                          }}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            void onDropColumn(col.id, t.id);
+                          }}
+                          onClick={() => openTask(t.id)}
+                        >
+                          <div class="id">
+                            <span>{t.id}</span>
+                            <Show when={t.human}>
+                              <span class="human" title="Human-only">
+                                Human only
+                              </span>
+                            </Show>
+                          </div>
+
+                          <div class="title">{t.title}</div>
+
+                          <Show when={subs().length > 0}>
+                            <div class="subs">
+                              <For each={subs()}>
+                                {(sub) => (
+                                  <div
+                                    class={`sub ${isFinished(sub) ? "fin" : ""}`}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      openTask(sub.id);
+                                    }}
+                                  >
+                                    <span class="sid">{sub.id}</span>
+                                    <span class="st">{sub.title}</span>
+                                  </div>
+                                )}
+                              </For>
+                            </div>
+                          </Show>
+
+                          <div class="meta">
+                            <span class="prio">
+                              <i style={{ background: PRIO_COLOR[t.priority] ?? "var(--p-med)" }} />
+                              {t.priority}
+                            </span>
+
+                            <For each={t.labels}>
+                              {(lbl) => (
+                                <span class="tag" style={{ "--lc": labelColor(lbl) }}>
+                                  {lbl}
+                                </span>
+                              )}
+                            </For>
+
+                            <Show when={t.checklist.length > 0}>
+                              <span>
+                                ✓ {doneChecks()}/{t.checklist.length}
+                              </span>
+                            </Show>
+
+                            <Show when={subs().length > 0}>
+                              <span class="subcount">↳ {subs().length}</span>
+                            </Show>
+
+                            <Show when={t.assignee}>
+                              {(name) => <Avatar name={name()} member={assignee()} />}
+                            </Show>
+                          </div>
+
+                          <Show when={t.checklist.length > 0}>
+                            <div class="progress">
+                              <span
+                                style={{
+                                  width: `${Math.round((doneChecks() / t.checklist.length) * 100)}%`,
+                                }}
+                              />
+                            </div>
+                          </Show>
+                        </article>
+                      );
+                    }}
+                  </For>
+                </Show>
+              </div>
+
+              <div class="quick">
+                <Show
+                  when={quickCol() === col.id}
+                  fallback={
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQuickCol(col.id);
+                        setQuickTitle("");
+                      }}
+                    >
+                      + Add card
+                    </button>
+                  }
+                >
+                  <input
+                    autofocus
+                    placeholder="Task title (Enter to save)"
+                    value={quickTitle()}
+                    onInput={(e) => setQuickTitle(e.currentTarget.value)}
+                    onBlur={() => void submitQuick(col.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") void submitQuick(col.id);
+                      if (e.key === "Escape") {
+                        setQuickCol(null);
+                        setQuickTitle("");
+                      }
+                    }}
+                  />
+                </Show>
+              </div>
+            </section>
+          );
+        }}
+      </For>
+    </div>
+  );
+}
