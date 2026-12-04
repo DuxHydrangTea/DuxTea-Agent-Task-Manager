@@ -1,0 +1,9 @@
+node_modules/
+dist/
+bin/
+tmp/
+*.db
+*.db-*
+.env
+.agent-kanban/
+src/server/embedded-assets.generated.ts

@@ -1,0 +1,32 @@
+{
+  "name": "agent-kanban-bun",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun run scripts/dev.ts",
+    "dev:server": "bun --watch src/cli/main.ts",
+    "dev:web": "vite",
+    "build:web": "vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "dompurify": "^3.5.1",
+    "highlight.js": "^11.12.0",
+    "hono": "^4.13.23",
+    "marked": "^18.4.0",
+    "mermaid": "^12.4.1",
+    "solid-js": "^1.9.5",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "@types/dompurify": "^3.2.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vite-plugin-solid": "^2.11.17"
+  }
+}
