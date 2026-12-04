@@ -2,6 +2,15 @@ import { createSignal } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { ROLE_CLOSED, ROLE_DONE } from "../../shared/constants";
 import type { Board, Member, ProjectSummary, Task } from "../../shared/types";
+import {
+  captureBoardFlip,
+  consumeRemoteEvent,
+  diffBoardTasks,
+  emitTaskPulse,
+  formatTaskPulse,
+  playBoardFlip,
+  type TaskPulse,
+} from "./motion";
 
 export const PRIO_ORDER: Record<string, number> = {
   urgent: 0,
@@ -150,8 +159,34 @@ export async function loadBoard() {
     return;
   }
   appliedSeq = my;
+  const sameProject = Boolean(
+    boardState.project.id && boardState.project.id === pid && data.project?.id === pid
+  );
+  const prevTasks: Task[] = sameProject
+    ? boardState.tasks.map((t) => ({
+        ...t,
+        checklist: [...t.checklist],
+        comments: [...t.comments],
+      }))
+    : [];
+  const flipState = sameProject ? captureBoardFlip() : null;
+
   setBoardState(reconcile(data));
   setOnline(true);
+
+  if (sameProject) {
+    const diff = diffBoardTasks(prevTasks, data.tasks);
+    const pulses: TaskPulse[] = [];
+    for (const t of data.tasks) {
+      const ev = consumeRemoteEvent(t.id);
+      const pulse = formatTaskPulse(t, diff, ev, data.columns, data.members);
+      if (pulse) {
+        pulses.push(pulse);
+        emitTaskPulse(pulse);
+      }
+    }
+    playBoardFlip(flipState, diff, pulses);
+  }
 }
 
 export async function loadProjects() {

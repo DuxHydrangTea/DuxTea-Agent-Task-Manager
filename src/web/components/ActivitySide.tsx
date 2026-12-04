@@ -1,13 +1,18 @@
 import { For, Show, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import { boardState, memberByName, openTask, projId } from "../state/board";
+import { animateFeedItem, isActorLive } from "../state/motion";
 import { sideOpen } from "../state/sse";
 import { Avatar } from "./Icon";
 
 export function ActivitySide() {
   const [tab, setTab] = createSignal<"activity" | "mcp">("activity");
   const [now, setNow] = createSignal(Date.now());
+  const seenEvIds = new Set<number>();
+  let mounted = false;
 
   onMount(() => {
+    for (const ev of boardState.events) seenEvIds.add(ev.id);
+    mounted = true;
     const timer = setInterval(() => setNow(Date.now()), 30_000);
     onCleanup(() => clearInterval(timer));
   });
@@ -21,10 +26,7 @@ export function ActivitySide() {
   }
 
   const agents = createMemo(() => boardState.members.filter((m) => m.agent));
-  const isLive = (name: string) => {
-    const t = boardState.seen[name] ?? 0;
-    return t > 0 && now() - t < 5 * 60_000;
-  };
+  const isLive = (name: string) => isActorLive(name, boardState.seen, now());
 
   const mcpUrl = () =>
     `${location.origin}/mcp?agent=<name>&project=${encodeURIComponent(projId() || "my-app")}`;
@@ -65,7 +67,12 @@ export function ActivitySide() {
                   <For each={agents()}>
                     {(m) => (
                       <div class="agent">
-                        <Avatar name={m.name} member={m} />
+                        <span
+                          class={`av-wrap ${isLive(m.name) ? "live" : ""}`}
+                          style={{ "--ac": m.color || "var(--accent)" }}
+                        >
+                          <Avatar name={m.name} member={m} />
+                        </span>
                         <div>
                           <div style={{ "font-weight": "600" }}>{m.name}</div>
                           <small style={{ color: "var(--muted)" }}>
@@ -101,6 +108,12 @@ export function ActivitySide() {
                       Boolean(ev.taskId && boardState.tasks.some((t) => t.id === ev.taskId));
                     return (
                       <li
+                        ref={(el) => {
+                          if (!seenEvIds.has(ev.id)) {
+                            seenEvIds.add(ev.id);
+                            if (mounted) animateFeedItem(el);
+                          }
+                        }}
                         class={hasTask() ? "link" : ""}
                         onClick={() => hasTask() && ev.taskId && openTask(ev.taskId)}
                       >

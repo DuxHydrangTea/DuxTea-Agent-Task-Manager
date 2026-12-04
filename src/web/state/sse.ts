@@ -1,5 +1,6 @@
 import { createSignal } from "solid-js";
 import { loadBoard, loadProjects, projId } from "./board";
+import { recordRemoteEvent, type SSEEventMeta } from "./motion";
 
 const [sseOnline, setSseOnline] = createSignal<boolean | null>(null);
 const [sideOpen, setSideOpen] = createSignal<boolean>(true);
@@ -29,7 +30,18 @@ export function connectSSE(): () => void {
   es.onmessage = (ev) => {
     setSseOnline(true);
     try {
-      const msg = JSON.parse(ev.data) as { project?: string };
+      const msg = JSON.parse(ev.data) as Partial<SSEEventMeta>;
+      if (msg.who && msg.action) {
+        recordRemoteEvent({
+          project: msg.project,
+          who: msg.who,
+          via: msg.via ?? "mcp",
+          action: msg.action,
+          taskId: msg.taskId,
+          detail: msg.detail,
+          t: msg.t ?? Date.now(),
+        });
+      }
       if (!msg.project) {
         void loadProjects();
         void loadBoard();

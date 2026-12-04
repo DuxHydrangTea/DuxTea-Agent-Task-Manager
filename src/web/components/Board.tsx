@@ -1,4 +1,4 @@
-import { For, Show, createMemo, createSignal } from "solid-js";
+import { For, Show, createMemo, createSignal, onCleanup } from "solid-js";
 import { ROLE_CLOSED } from "../../shared/constants";
 import type { Task } from "../../shared/types";
 import {
@@ -18,6 +18,12 @@ import {
   sortMode,
   subtasksOf,
 } from "../state/board";
+import {
+  cleanupBoardMotion,
+  isActorLive,
+  registerBoardElement,
+  taskPulses,
+} from "../state/motion";
 import { Avatar } from "./Icon";
 
 export function Board() {
@@ -79,8 +85,13 @@ export function Board() {
     await saveAndReload("create_task", { title, column: colId });
   }
 
+  onCleanup(() => {
+    registerBoardElement(null);
+    cleanupBoardMotion();
+  });
+
   return (
-    <div class="board">
+    <div class="board" ref={(el) => registerBoardElement(el)}>
       <For each={boardState.columns}>
         {(col) => {
           const tasks = () => columnTasks(col.id);
@@ -124,12 +135,15 @@ export function Board() {
                       const doneChecks = () => t.checklist.filter((c) => c.done).length;
                       const assignee = () => memberByName(t.assignee);
                       const isClosed = () => closedColIds().has(t.column);
+                      const pulse = () => taskPulses()[t.id];
 
                       return (
                         <article
                           class={`card ${openTaskId() === t.id ? "sel" : ""} ${
                             dragId() === t.id ? "dragging" : ""
                           } ${isClosed() ? "closed" : ""}`}
+                          data-flip-id={t.id}
+                          data-task-id={t.id}
                           draggable={true}
                           onDragStart={() => setDragId(t.id)}
                           onDragEnd={() => {
@@ -148,6 +162,14 @@ export function Board() {
                           }}
                           onClick={() => openTask(t.id)}
                         >
+                          <Show when={pulse()}>
+                            {(p) => (
+                              <div class="card-pulse" style={{ "--pc": p().color }}>
+                                {p().label}
+                              </div>
+                            )}
+                          </Show>
+
                           <div class="id">
                             <span>{t.id}</span>
                             <Show when={t.human}>
@@ -203,7 +225,18 @@ export function Board() {
                             </Show>
 
                             <Show when={t.assignee}>
-                              {(name) => <Avatar name={name()} member={assignee()} />}
+                              {(name) => (
+                                <span
+                                  class={`av-wrap ${
+                                    assignee()?.agent && isActorLive(name(), boardState.seen)
+                                      ? "live"
+                                      : ""
+                                  }`}
+                                  style={{ "--ac": assignee()?.color || "var(--accent)" }}
+                                >
+                                  <Avatar name={name()} member={assignee()} />
+                                </span>
+                              )}
                             </Show>
                           </div>
 

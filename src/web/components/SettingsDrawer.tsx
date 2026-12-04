@@ -2,6 +2,7 @@ import { For, Show, createEffect, createSignal } from "solid-js";
 import { ACCENTS, PERM_NAMES } from "../../shared/constants";
 import type { Board, Column, Label, Member, Settings } from "../../shared/types";
 import { boardState, loadBoard, loadProjects, projId, saveAndReload, showToast } from "../state/board";
+import { motionEnabled, setMotionEnabled } from "../state/motion";
 import { accentColor, setAccent, setTheme, themeMode } from "../state/theme";
 
 const [settingsOpen, setSettingsOpen] = createSignal(false);
@@ -587,6 +588,16 @@ export function SettingsDrawer() {
                       )}
                     </For>
                   </div>
+                </div>
+
+                <div class="field">
+                  <span>Live animations</span>
+                  <input
+                    type="checkbox"
+                    class="toggle"
+                    checked={motionEnabled()}
+                    onChange={(e) => setMotionEnabled(e.currentTarget.checked)}
+                  />
                 </div>
               </div>
             </Show>

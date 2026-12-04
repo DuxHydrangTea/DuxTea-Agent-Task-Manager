@@ -472,13 +472,14 @@ main {
 }
 
 .card {
+  position: relative;
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 10px 12px;
   box-shadow: var(--shadow);
   cursor: pointer;
-  transition: transform 0.12s, border-color 0.12s;
+  transition: border-color 0.12s;
 }
 
 .card:hover {
@@ -580,6 +581,7 @@ main {
   display: block;
   height: 100%;
   background: var(--ok);
+  transition: width 0.32s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .quick {
@@ -1828,6 +1830,66 @@ input.toggle:checked::after {
   font-size: 16px;
   max-width: 86ch;
 }
+
+/* Live GSAP motion & agent presence cues */
+.card-pulse {
+  position: absolute;
+  top: -9px;
+  right: 10px;
+  z-index: 4;
+  pointer-events: none;
+  font: 600 10.5px/1.2 var(--mono);
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--pc, var(--accent));
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.24);
+  white-space: nowrap;
+}
+
+.av-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+}
+
+.av-wrap.live::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 999px;
+  border: 1.5px solid var(--ac, var(--ok));
+  opacity: 0.75;
+  pointer-events: none;
+  animation: agentPulse 2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes agentPulse {
+  0%,
+  100% {
+    transform: scale(0.95);
+    opacity: 0.8;
+  }
+  50% {
+    transform: scale(1.16);
+    opacity: 0.15;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .av-wrap.live::after {
+    animation: none;
+    opacity: 0.6;
+  }
+  .progress span,
+  .bar span {
+    transition: none;
+  }
+}
+
 
 
 
