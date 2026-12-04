@@ -7,6 +7,7 @@ import {
   ROLE_CLOSED,
   ROLE_DONE,
   defaultPerms,
+  doneColumn,
   finishedSet,
   startColumn,
 } from "../shared/constants";
@@ -33,7 +34,7 @@ import type { KanbanDB } from "./db";
 import { setPlanOnStore } from "./plans";
 
 const TASK_COLS =
-  `id,title,descr,col,priority,assignee,due,labels,checklist,pos,created,updated,link,human,parent,plan,plan_status,plan_version,plan_path,plan_approved,plan_updated`;
+  `id,title,descr,col,priority,assignee,due,labels,checklist,pos,created,updated,link,human,parent,plan,plan_status,plan_version,plan_path,plan_approved,plan_updated,branch,commit_message`;
 
 const COMMENT_COLS =
   `id,who,text,t,quote,prefix,suffix,section,plan_version,reply_to,resolved`;
@@ -60,6 +61,8 @@ interface TaskRow {
   plan_path: string;
   plan_approved: number;
   plan_updated: number;
+  branch: string;
+  commit_message: string;
 }
 
 interface CommentRow {
@@ -231,6 +234,8 @@ function rowToTask(r: TaskRow): Task {
     ...(r.plan_path ? { planPath: r.plan_path } : {}),
     ...(r.plan_approved ? { planApproved: r.plan_approved } : {}),
     ...(r.plan_updated ? { planUpdated: r.plan_updated } : {}),
+    ...(r.branch ? { branch: r.branch } : {}),
+    ...(r.commit_message ? { commitMessage: r.commit_message } : {}),
     labels,
     checklist,
     comments: [],
@@ -609,7 +614,7 @@ export class ProjectStore {
   private insertTask(t: Task): void {
     this.db
       .query(
-        `INSERT INTO tasks(project,${TASK_COLS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+        `INSERT INTO tasks(project,${TASK_COLS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
       )
       .run(
         this.pid,
@@ -633,7 +638,9 @@ export class ProjectStore {
         t.planVersion ?? 0,
         t.planPath ?? "",
         t.planApproved ?? 0,
-        t.planUpdated ?? 0
+        t.planUpdated ?? 0,
+        t.branch ?? "",
+        t.commitMessage ?? ""
       );
   }
 
@@ -690,6 +697,8 @@ export class ProjectStore {
         if (text) checklist.push({ text, done: false });
       }
       const now = Date.now();
+      const branch = (input.branch ?? "").trim();
+      const commitMessage = (input.commitMessage ?? "").trim();
       const task: Task = {
         id: `${d.st.prefix}-${seq}`,
         title,
@@ -699,6 +708,8 @@ export class ProjectStore {
         ...(assignee ? { assignee } : {}),
         ...(due ? { due } : {}),
         ...(link ? { link } : {}),
+        ...(branch ? { branch } : {}),
+        ...(commitMessage ? { commitMessage } : {}),
         ...(human ? { human: true } : {}),
         ...(parent ? { parent } : {}),
         labels,
@@ -753,6 +764,14 @@ export class ProjectStore {
         t.link = patch.link || undefined;
         changed.push("link");
       }
+      if (patch.branch !== undefined && patch.branch.trim() !== (t.branch ?? "")) {
+        t.branch = patch.branch.trim() || undefined;
+        changed.push("branch");
+      }
+      if (patch.commitMessage !== undefined && patch.commitMessage.trim() !== (t.commitMessage ?? "")) {
+        t.commitMessage = patch.commitMessage.trim() || undefined;
+        changed.push("commitMessage");
+      }
       if (patch.human !== undefined) {
         t.human = patch.human;
         changed.push(t.human ? "marked human-only" : "opened to agents");
@@ -790,7 +809,7 @@ export class ProjectStore {
       t.updated = Date.now();
       this.db
         .query(
-          `UPDATE tasks SET title=?,descr=?,priority=?,assignee=?,due=?,link=?,human=?,labels=?,checklist=?,parent=?,updated=? WHERE project=? AND id=?`
+          `UPDATE tasks SET title=?,descr=?,priority=?,assignee=?,due=?,link=?,branch=?,commit_message=?,human=?,labels=?,checklist=?,parent=?,updated=? WHERE project=? AND id=?`
         )
         .run(
           t.title,
@@ -799,6 +818,8 @@ export class ProjectStore {
           t.assignee ?? "",
           t.due ?? "",
           t.link ?? "",
+          t.branch ?? "",
+          t.commitMessage ?? "",
           t.human ? 1 : 0,
           JSON.stringify(t.labels),
           JSON.stringify(t.checklist),
@@ -1235,5 +1256,111 @@ export class ProjectStore {
         event: { action: "imported", detail: `${(b.tasks ?? []).length} tasks` },
       };
     });
+  }
+
+  /**
+   * Resolves the parent Git branch for a task:
+   * - Top-level task: project `baseBranch` (default "main").
+   * - First subtask: parent task's `branch` (fallback to `baseBranch`).
+   * - Subsequent subtasks: previous subtask's `branch` (fallback to parent's `branch` / `baseBranch`).
+   */
+  resolveParentBranch(t: Task): string {
+    const st = getSettings(this.db, this.pid);
+    const root = (st.baseBranch ?? "").trim() || "main";
+    if (!t.parent) return root;
+    const parent = getTask(this.db, this.pid, t.parent);
+    const subs = this.db
+      .query(`SELECT id, branch FROM tasks WHERE project=? AND parent=? ORDER BY pos ASC, created ASC`)
+      .all(this.pid, t.parent) as Array<{ id: string; branch: string }>;
+    const idx = subs.findIndex((s) => s.id === t.id);
+    if (idx > 0) {
+      for (let i = idx - 1; i >= 0; i--) {
+        if (subs[i].branch?.trim()) return subs[i].branch.trim();
+      }
+    }
+    return parent.branch?.trim() || root;
+  }
+
+  /** Creates the Git branch for `t` from its resolved parent branch if it does not exist yet. */
+  ensureTaskBranch(t: Task): { branch: string; baseBranch: string; created: boolean; error?: string } | null {
+    const branch = t.branch?.trim();
+    if (!branch) return null;
+    const baseBranch = this.resolveParentBranch(t);
+    const dir = this.kdb.projects().find((p) => p.id === this.pid)?.dir;
+    if (!dir) {
+      return { branch, baseBranch, created: false };
+    }
+    try {
+      const check = Bun.spawnSync(["git", "rev-parse", "--verify", branch], { cwd: dir });
+      if (check.exitCode === 0) {
+        return { branch, baseBranch, created: false };
+      }
+      const res = Bun.spawnSync(["git", "branch", branch, baseBranch], { cwd: dir });
+      if (res.exitCode === 0) {
+        return { branch, baseBranch, created: true };
+      }
+      const errText = new TextDecoder().decode(res.stderr).trim();
+      return { branch, baseBranch, created: false, error: errText || "git branch failed" };
+    } catch (err) {
+      return { branch, baseBranch, created: false, error: (err as Error).message };
+    }
+  }
+
+  /**
+   * Approves a task: if the project directory is a Git repo with pending changes,
+   * stages all changes and commits using `task.commitMessage` (falling back to
+   * `<id>: <title>`), then moves the task to the done column.
+   */
+  approveTask(
+    who: string,
+    id: string
+  ): { task: Task; committed: boolean; commitHash?: string; commitMessage?: string } {
+    const t = getTask(this.db, this.pid, id);
+    const cols = getColumns(this.db, this.pid);
+    const doneCol = doneColumn(cols);
+    if (!doneCol) {
+      throw new Error("no done column configured");
+    }
+
+    let committed = false;
+    let commitHash: string | undefined;
+    let commitMessage: string | undefined;
+
+    const dir = this.kdb.projects().find((p) => p.id === this.pid)?.dir;
+    if (dir) {
+      const inRepo = Bun.spawnSync(["git", "rev-parse", "--is-inside-work-tree"], { cwd: dir });
+      if (inRepo.exitCode === 0) {
+        const st = Bun.spawnSync(["git", "status", "--porcelain"], { cwd: dir });
+        const dirty = new TextDecoder().decode(st.stdout).trim();
+        if (dirty.length > 0) {
+          const add = Bun.spawnSync(["git", "add", "-A"], { cwd: dir });
+          if (add.exitCode !== 0) {
+            throw new Error(new TextDecoder().decode(add.stderr).trim() || "git add failed");
+          }
+          commitMessage = (t.commitMessage ?? "").trim() || `${t.id}: ${t.title}`;
+          const commit = Bun.spawnSync(["git", "commit", "-m", commitMessage], { cwd: dir });
+          if (commit.exitCode !== 0) {
+            const errMsg =
+              new TextDecoder().decode(commit.stderr).trim() ||
+              new TextDecoder().decode(commit.stdout).trim() ||
+              "git commit failed";
+            throw new Error(errMsg);
+          }
+          committed = true;
+          const head = Bun.spawnSync(["git", "rev-parse", "--short", "HEAD"], { cwd: dir });
+          if (head.exitCode === 0) {
+            commitHash = new TextDecoder().decode(head.stdout).trim() || undefined;
+          }
+        }
+      }
+    }
+
+    const updated = this.moveTask(who, "ui", { id: t.id, column: doneCol.id });
+    return {
+      task: updated,
+      committed,
+      ...(commitHash ? { commitHash } : {}),
+      ...(commitMessage ? { commitMessage } : {}),
+    };
   }
 }

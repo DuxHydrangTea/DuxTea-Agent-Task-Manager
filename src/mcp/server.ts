@@ -553,6 +553,8 @@ export function createMcpServer(
         const all = s.tasks();
         const out: string[] = [line(t, 0), `${link}${t.id}`];
         if (t.link) out.push(`link: ${t.link}`);
+        if (t.branch) out.push(`branch: ${t.branch} (base: ${s.resolveParentBranch(t)})`);
+        if (t.commitMessage) out.push(`commit: ${t.commitMessage}`);
         if (t.plan) out.push(`plan: v${t.planVersion ?? 0} ${t.planStatus} (get_plan to read it)`);
         const parent = all.find((p) => p.id === t.parent);
         if (parent) out.push(`parent: ${parent.id} ${JSON.stringify(parent.title)}`);
@@ -589,17 +591,21 @@ export function createMcpServer(
     const priority = ti.priority ? ti.priority.trim().toLowerCase() : undefined;
     const parent = ti.parent?.trim() ? idOf(b, ti.parent) : undefined;
     const assignee = ti.assignee?.toLowerCase() === "me" ? agent : ti.assignee;
-    return s.createTask(agent, "mcp", {
+    const created = s.createTask(agent, "mcp", {
       title: ti.title,
       column,
       description: ti.description,
       priority,
       assignee,
       link: ti.link,
+      branch: ti.branch,
+      commitMessage: ti.commitMessage,
       labels,
       checklist: ti.checklist,
       parent,
     });
+    s.ensureTaskBranch(created);
+    return created;
   };
 
   srv.registerTool(
@@ -684,6 +690,8 @@ export function createMcpServer(
           priority,
           assignee,
           link: args.link,
+          branch: args.branch,
+          commitMessage: args.commitMessage,
           labels,
           checklist: args.checklist,
           parent,
@@ -849,7 +857,7 @@ export function createMcpServer(
           target = doneColumn(b.columns);
           perms = ["finish", "comment"];
         }
-        if (args.link) perms.push("edit");
+        if (args.link || args.commitMessage) perms.push("edit");
         noOpenSubs(tid);
         try {
           guard(b, tid, ...perms);
@@ -862,8 +870,12 @@ export function createMcpServer(
           throw err;
         }
         let t = s.task(tid);
-        if (args.link) {
-          t = s.updateTask(agent, "mcp", { id: t.id, link: args.link });
+        if (args.link || args.commitMessage) {
+          t = s.updateTask(agent, "mcp", {
+            id: t.id,
+            ...(args.link ? { link: args.link } : {}),
+            ...(args.commitMessage ? { commitMessage: args.commitMessage } : {}),
+          });
         }
         s.addComment(agent, "mcp", { id: t.id, text: args.summary });
         if (target && t.column !== target.id) {

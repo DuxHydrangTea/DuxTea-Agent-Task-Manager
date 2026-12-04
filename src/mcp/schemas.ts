@@ -12,6 +12,8 @@ export const AgentTaskInputSchema = z.object({
   priority: AgentPrioritySchema.optional().describe("one of urgent, high, medium, low (default medium)"),
   assignee: z.string().optional().describe("member name from get_board"),
   link: z.string().optional().describe("related http(s) URL: PR, issue, doc"),
+  branch: z.string().optional().describe("git branch name for this task"),
+  commitMessage: z.string().optional().describe("git commit message for this task"),
   labels: z.array(z.string()).optional().describe("existing label names from get_board"),
   checklist: z.array(z.string()).optional().describe("checklist item texts"),
   parent: z
@@ -27,6 +29,8 @@ export const AgentTaskPatchSchema = z.object({
   priority: AgentPrioritySchema.optional().describe("urgent, high, medium or low"),
   assignee: z.string().optional().describe("member name, or empty string to unassign"),
   link: z.string().optional().describe("related http(s) URL, or empty string to clear"),
+  branch: z.string().optional().describe("git branch name, or empty string to clear"),
+  commitMessage: z.string().optional().describe("git commit message, or empty string to clear"),
   labels: z.array(z.string()).optional().describe("full label list (replaces the old one)"),
   checklist: z
     .array(
@@ -97,6 +101,7 @@ export const ProgressInputSchema = z.object({
 export const FinishInputSchema = z.object({
   id: z.string().describe("task id"),
   summary: z.string().describe("markdown: what changed and how it was verified"),
+  commitMessage: z.string().optional().describe("git commit message for this completed task"),
   link: z.string().optional().describe("PR or commit URL (http/https)"),
   done: z
     .boolean()

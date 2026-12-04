@@ -25,6 +25,7 @@ export interface Settings {
   archiveDays: number;
   planStorage?: string;
   ticketStorage?: string;
+  baseBranch?: string;
   me: string;
   perms: Record<string, boolean>;
 }
@@ -81,6 +82,8 @@ export interface Task {
   assignee?: string;
   due?: string;
   link?: string;
+  branch?: string;
+  commitMessage?: string;
   human?: boolean;
   parent?: string;
   plan?: string;
@@ -130,6 +133,8 @@ export interface TaskInput {
   assignee?: string;
   due?: string;
   link?: string;
+  branch?: string;
+  commitMessage?: string;
   human?: boolean;
   labels?: string[];
   checklist?: string[];
@@ -144,6 +149,8 @@ export interface TaskPatch {
   assignee?: string;
   due?: string;
   link?: string;
+  branch?: string;
+  commitMessage?: string;
   human?: boolean;
   labels?: string[];
   checklist?: Check[];

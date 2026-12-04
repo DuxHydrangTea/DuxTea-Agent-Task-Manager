@@ -3,6 +3,7 @@ import { doneColumn } from "../../shared/constants";
 import type { Check, Comment } from "../../shared/types";
 import { openConfirm } from "./DialogModal";
 import {
+  approveAndReload,
   boardState,
   closeTask,
   flush,
@@ -166,7 +167,7 @@ export function TaskDrawer() {
                         const doneCol = doneColumn(boardState.columns);
                         if (!doneCol) return;
                         await animateApproveAction(e.currentTarget);
-                        void saveAndReload("move_task", { id: t().id, column: doneCol.id });
+                        void approveAndReload(t().id);
                       }}
                     >
                       Duyệt
@@ -208,6 +209,28 @@ export function TaskDrawer() {
                         </div>
                       )}
                     </Show>
+
+                    <div class="git-box">
+                      <div class="git-row">
+                        <span class="git-lbl">Nhánh Git</span>
+                        <input
+                          class="inp git-inp"
+                          placeholder="feat/ten-nhanh"
+                          value={t().branch ?? ""}
+                          onChange={(e) => patchField(t().id, { branch: e.currentTarget.value })}
+                        />
+                      </div>
+                      <div class="git-row">
+                        <span class="git-lbl">Commit msg</span>
+                        <textarea
+                          class="inp git-msg"
+                          rows={2}
+                          placeholder="feat: mô tả nội dung commit..."
+                          value={t().commitMessage ?? ""}
+                          onChange={(e) => patchField(t().id, { commitMessage: e.currentTarget.value })}
+                        />
+                      </div>
+                    </div>
 
                     <div class="d-sec" data-anim-section>
                       <h4>

@@ -143,6 +143,20 @@ export async function saveAndReload(op: string, body?: unknown) {
   await loadBoard();
 }
 
+export async function approveAndReload(id: string) {
+  try {
+    const res = await apiOp<{ committed?: boolean; commitHash?: string }>("approve_task", { id });
+    if (res.committed) {
+      showToast(`Đã duyệt & commit ${res.commitHash ?? ""}`.trim());
+    } else {
+      showToast("Đã duyệt (không có thay đổi mới để commit)");
+    }
+  } catch {
+    // toast already shown
+  }
+  await loadBoard();
+}
+
 let reqSeq = 0;
 let appliedSeq = 0;
 

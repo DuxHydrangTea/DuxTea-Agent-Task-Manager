@@ -195,6 +195,18 @@ export function SettingsDrawer() {
                 </div>
 
                 <div class="field">
+                  <span>
+                    Nhánh gốc (Git) <small>Nhánh mẹ mặc định để tách nhánh mới (vd: main)</small>
+                  </span>
+                  <input
+                    class="inp"
+                    placeholder="main"
+                    value={stDraft().baseBranch ?? "main"}
+                    onInput={(e) => setStDraft({ ...stDraft(), baseBranch: e.currentTarget.value })}
+                  />
+                </div>
+
+                <div class="field">
                   <span>Cột mặc định</span>
                   <select
                     class="inp"

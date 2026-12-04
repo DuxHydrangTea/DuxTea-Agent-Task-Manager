@@ -26,6 +26,10 @@ const ops: Record<string, OpFn> = {
   create_task: (s, who, body) => s.createTask(who, "ui", body as TaskInput),
   update_task: (s, who, body) => s.updateTask(who, "ui", body as TaskPatch),
   move_task: (s, who, body) => s.moveTask(who, "ui", body as MoveInput),
+  approve_task: (s, who, body) => {
+    const { id } = (body ?? {}) as { id?: string };
+    return s.approveTask(who, id ?? "");
+  },
   delete_task: (s, who, body) => {
     const { id } = (body ?? {}) as { id?: string };
     s.deleteTask(who, "ui", id ?? "");

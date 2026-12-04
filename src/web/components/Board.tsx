@@ -4,6 +4,7 @@ import type { Task } from "../../shared/types";
 import {
   PRIO_COLOR,
   PRIO_ORDER,
+  approveAndReload,
   boardState,
   filterText,
   filterWho,
@@ -235,56 +236,72 @@ export function Board() {
                                 </span>
                               )}
                             </For>
-
-                            <Show when={t.checklist.length > 0}>
-                              <span>
-                                ✓ {doneChecks()}/{t.checklist.length}
-                              </span>
-                            </Show>
-
-                            <Show when={subs().length > 0}>
-                              <span class="subcount">↳ {subs().length}</span>
-                            </Show>
-
-                            <Show when={t.assignee}>
-                              {(name) => (
-                                <span
-                                  class={`av-wrap ${
-                                    assignee()?.agent && isActorLive(name(), boardState.seen)
-                                      ? "live"
-                                      : ""
-                                  }`}
-                                  style={{ "--ac": assignee()?.color || "var(--accent)" }}
-                                >
-                                  <Avatar name={name()} member={assignee()} />
-                                </span>
-                              )}
-                            </Show>
-                            <Show when={col.id === "review" || col.role === "review"}>
-                              <button
-                                type="button"
-                                class="btn-approve"
-                                title="Duyệt và chuyển sang Hoàn thành"
-                                onClick={async (e) => {
-                                  e.stopPropagation();
-                                  const doneCol = doneColumn(boardState.columns);
-                                  if (!doneCol) return;
-                                  const btn = e.currentTarget;
-                                  await animateApproveAction(btn);
-                                  emitTaskPulse({
-                                    taskId: t.id,
-                                    actor: boardState.settings.me || "me",
-                                    label: "Đã duyệt",
-                                    color: "#16a34a",
-                                    kind: "move",
-                                  });
-                                  void saveAndReload("move_task", { id: t.id, column: doneCol.id });
-                                }}
-                              >
-                                Duyệt
-                              </button>
-                            </Show>
                           </div>
+
+                          <Show
+                            when={
+                              t.checklist.length > 0 ||
+                              subs().length > 0 ||
+                              t.assignee ||
+                              col.id === "review" ||
+                              col.role === "review"
+                            }
+                          >
+                            <div class="c-foot">
+                              <div class="c-stats">
+                                <Show when={t.checklist.length > 0}>
+                                  <span class="c-stat">
+                                    ✓ {doneChecks()}/{t.checklist.length}
+                                  </span>
+                                </Show>
+
+                                <Show when={subs().length > 0}>
+                                  <span class="subcount">↳ {subs().length}</span>
+                                </Show>
+                              </div>
+
+                              <div class="c-right">
+                                <Show when={t.assignee}>
+                                  {(name) => (
+                                    <span
+                                      class={`av-wrap ${
+                                        assignee()?.agent && isActorLive(name(), boardState.seen)
+                                          ? "live"
+                                          : ""
+                                      }`}
+                                      style={{ "--ac": assignee()?.color || "var(--accent)" }}
+                                    >
+                                      <Avatar name={name()} member={assignee()} />
+                                    </span>
+                                  )}
+                                </Show>
+                                <Show when={col.id === "review" || col.role === "review"}>
+                                  <button
+                                    type="button"
+                                    class="btn-approve"
+                                    title="Duyệt và chuyển sang Hoàn thành"
+                                    onClick={async (e) => {
+                                      e.stopPropagation();
+                                      const doneCol = doneColumn(boardState.columns);
+                                      if (!doneCol) return;
+                                      const btn = e.currentTarget;
+                                      await animateApproveAction(btn);
+                                      emitTaskPulse({
+                                        taskId: t.id,
+                                        actor: boardState.settings.me || "me",
+                                        label: "Đã duyệt",
+                                        color: "#16a34a",
+                                        kind: "move",
+                                      });
+                                      void approveAndReload(t.id);
+                                    }}
+                                  >
+                                    Duyệt
+                                  </button>
+                                </Show>
+                              </div>
+                            </div>
+                          </Show>
 
                           <Show when={t.checklist.length > 0}>
                             <div class="progress">
