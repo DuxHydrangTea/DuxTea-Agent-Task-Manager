@@ -11,6 +11,7 @@ import { parseSearchQuery, rankSearch, type SearchProjectData } from "../shared/
 import type { Column, Event, Project, SearchHit, Settings, Task } from "../shared/types";
 import { linkPlanFilesForProject, refreshPlansForProject } from "./plans";
 import { ProjectStore, checkRoles, getColumns, getMembers, insertColumn, putMeta } from "./store";
+import { exportTicketsSafe } from "./ticketexport";
 
 const SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
@@ -400,6 +401,7 @@ export class KanbanDB {
   }
 
   reconcile(pid: string): void {
+    exportTicketsSafe(this, pid);
     linkPlanFilesForProject(this, pid);
     this.onReconcile?.(pid);
   }

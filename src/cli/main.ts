@@ -1,13 +1,44 @@
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createApp } from "../server/app";
+import type { Project } from "../shared/types";
+import { DEFAULT_SKILL_URL, fetchAllSkills, installSkills } from "../skill/skill";
 import { KanbanDB } from "../store/db";
+import { envOr, loadEnvFile, warnLegacyEnv } from "./env";
+
+const VERSION = "0.1.0";
+
+const USAGE = `agent-kanban — kanban boards for humans and coding agents
+
+Usage:
+  agent-kanban [serve] [--addr 127.0.0.1:7777] [--db FILE]
+      Start the server and register the current project (git root, or this folder).
+      If a server is already running, just register the project with it.
+  agent-kanban skill sync [--global] [--dir DIR]... [--url URL]
+  agent-kanban version
+
+Everything lives in the config folder ($AGENT_KANBAN_CONFIG_PATH, default ~/.config/kanban):
+  kanban.db       every project's board
+  settings.json   addr, user
+  .env            environment overrides
+
+Precedence: flags > environment variables > .env > settings.json.
+`;
+
+interface CliSettings {
+  addr: string;
+  user?: string;
+}
 
 interface AddrParts {
   hostname: string;
   port: number;
 }
+
+const ENV_TEMPLATE = `# agent-kanban configuration. Real environment variables win over this file.
+# AGENT_KANBAN_ADDR=127.0.0.1:7777
+`;
 
 function parseAddr(raw: string): AddrParts {
   const value = raw.trim();
@@ -36,74 +67,231 @@ function readFlag(args: string[], name: string): string | undefined {
   const prefix = `--${name}=`;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
-    if (arg === `--${name}` && i + 1 < args.length) {
-      return args[i + 1];
-    }
-    if (arg.startsWith(prefix)) {
-      return arg.slice(prefix.length);
-    }
+    if (arg === `--${name}` && i + 1 < args.length) return args[i + 1];
+    if (arg.startsWith(prefix)) return arg.slice(prefix.length);
   }
   return undefined;
 }
 
-function defaultConfigDir(): string {
+function readMultiFlag(args: string[], name: string): string[] {
+  const out: string[] = [];
+  const prefix = `--${name}=`;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === `--${name}` && i + 1 < args.length) {
+      out.push(args[++i]);
+    } else if (arg.startsWith(prefix)) {
+      out.push(arg.slice(prefix.length));
+    }
+  }
+  return out;
+}
+
+function hasFlag(args: string[], name: string): boolean {
+  return args.includes(`--${name}`);
+}
+
+export function configDir(): string {
   const envDir = process.env.AGENT_KANBAN_CONFIG_PATH;
-  if (envDir) return path.resolve(envDir);
-  if (process.platform === "win32" && process.env.APPDATA) {
-    return path.join(process.env.APPDATA, "kanban");
+  const dir = envDir
+    ? path.resolve(envDir)
+    : process.platform === "win32" && process.env.APPDATA
+      ? path.join(process.env.APPDATA, "kanban")
+      : process.platform === "darwin"
+        ? path.join(os.homedir(), "Library", "Application Support", "kanban")
+        : path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "kanban");
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  return dir;
+}
+
+function loadSettings(dir: string): CliSettings {
+  const defaults: CliSettings = { addr: "127.0.0.1:7777" };
+  const file = path.join(dir, "settings.json");
+  if (!existsSync(file)) {
+    writeFileSync(file, `${JSON.stringify(defaults, null, 2)}\n`, { mode: 0o600 });
+    return defaults;
   }
-  if (process.platform === "darwin") {
-    return path.join(os.homedir(), "Library", "Application Support", "kanban");
-  }
-  return path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "kanban");
+  const parsed = JSON.parse(readFileSync(file, "utf8")) as Partial<CliSettings>;
+  return {
+    addr: parsed.addr || defaults.addr,
+    ...(parsed.user ? { user: parsed.user } : {}),
+  };
 }
 
 function currentProjectInfo(): { dir: string; name: string } {
-  const cwd = process.cwd();
-  const proc = Bun.spawnSync(["git", "rev-parse", "--show-toplevel"], {
-    cwd,
-    stdout: "pipe",
-    stderr: "ignore",
-  });
-  const dir = proc.exitCode === 0 ? proc.stdout.toString().trim() || cwd : cwd;
-  return { dir, name: path.basename(dir) || "project" };
-}
-
-function currentUser(): string {
-  try {
-    return os.userInfo().username || "human";
-  } catch {
-    return process.env.USER || process.env.USERNAME || "human";
+  let cur = process.cwd();
+  while (true) {
+    if (existsSync(path.join(cur, ".git"))) {
+      return { dir: cur, name: path.basename(cur) || "project" };
+    }
+    const parent = path.dirname(cur);
+    if (parent === cur) {
+      const wd = process.cwd();
+      return { dir: wd, name: path.basename(wd) || "project" };
+    }
+    cur = parent;
   }
 }
 
-function main() {
-  const args = Bun.argv.slice(2);
-  const rawAddr = readFlag(args, "addr") || process.env.AGENT_KANBAN_ADDR || "127.0.0.1:7777";
-  const cfgDir = defaultConfigDir();
-  mkdirSync(cfgDir, { recursive: true });
-  const dbPath =
-    readFlag(args, "db") || process.env.AGENT_KANBAN_DB || path.join(cfgDir, "kanban.db");
-  mkdirSync(path.dirname(path.resolve(dbPath)), { recursive: true });
-
-  const db = KanbanDB.open(dbPath, currentUser());
-  const { dir, name } = currentProjectInfo();
-  const proj = db.projectByDir(dir) ?? db.addProject(name, dir);
-
-  const { hostname, port } = parseAddr(rawAddr);
-  const app = createApp(db, {
-    defaultProject: proj.id,
-    version: "0.1.0",
-    baseURL: `http://${hostname}:${port}`,
-  });
-
-  const server = Bun.serve({
-    hostname,
-    port,
-    fetch: app.fetch,
-  });
-
-  console.log(`agent-kanban (bun) listening on http://${server.hostname}:${server.port}`);
+function currentUser(): string {
+  let raw = "me";
+  try {
+    raw = os.userInfo().username || raw;
+  } catch {
+    raw = process.env.USER || process.env.USERNAME || raw;
+  }
+  const cleaned = raw
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/^[-_]+|[-_]+$/g, "");
+  return (cleaned || "me").slice(0, 32);
 }
 
-main();
+async function registerWithRunning(addr: string, name: string, dir: string): Promise<Project> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const res = await fetch(`http://${addr}/api/projects/add`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, dir }),
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      throw new Error(`register project: ${res.status} ${res.statusText}`);
+    }
+    return (await res.json()) as Project;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function serve(args: string[]): Promise<void> {
+  const dir = configDir();
+  const envPath = path.join(dir, ".env");
+  if (!existsSync(envPath)) {
+    writeFileSync(envPath, ENV_TEMPLATE, { mode: 0o600 });
+  }
+  loadEnvFile(envPath);
+  warnLegacyEnv();
+
+  const st = loadSettings(dir);
+  const rawAddr = readFlag(args, "addr") || envOr("AGENT_KANBAN_ADDR", st.addr);
+  const dbPath = readFlag(args, "db") || envOr("AGENT_KANBAN_DB", path.join(dir, "kanban.db"));
+  const { dir: projDir, name: projName } = currentProjectInfo();
+  const { hostname, port } = parseAddr(rawAddr);
+
+  let server: ReturnType<typeof Bun.serve> | null = null;
+  let db: KanbanDB | null = null;
+  let boundApp: ReturnType<typeof createApp> | null = null;
+
+  try {
+    server = Bun.serve({
+      hostname,
+      port,
+      fetch: (req) => (boundApp ? boundApp.fetch(req) : new Response("starting", { status: 503 })),
+    });
+  } catch {
+    try {
+      const p = await registerWithRunning(rawAddr, projName, projDir);
+      console.log(
+        `agent-kanban is already running at http://${rawAddr}\n` +
+          `  project  ${p.name} (${p.id})\n` +
+          `  board    http://${rawAddr}/#${p.id}\n` +
+          `  mcp      http://${rawAddr}/mcp?agent=<name>&project=${p.id}`
+      );
+      return;
+    } catch (err) {
+      throw new Error(`listen ${rawAddr}: ${(err as Error).message}`);
+    }
+  }
+
+  mkdirSync(path.dirname(path.resolve(dbPath)), { recursive: true });
+  db = KanbanDB.open(dbPath, st.user || currentUser());
+  const proj = db.addProject(projName, projDir);
+  const baseURL = `http://${server.hostname}:${server.port}`;
+  boundApp = createApp(db, {
+    defaultProject: proj.id,
+    version: VERSION,
+    baseURL,
+  });
+
+  console.log(
+    `agent-kanban ${VERSION}\n` +
+      `  board    ${baseURL}/#${proj.id}\n` +
+      `  project  ${proj.name} (${proj.id})\n` +
+      `  mcp      ${baseURL}/mcp?agent=<name>&project=${proj.id}\n` +
+      `  config   ${dir}`
+  );
+
+  await new Promise<void>((resolve) => {
+    const shutdown = () => {
+      server?.stop(true);
+      db?.close();
+      resolve();
+    };
+    process.on("SIGINT", shutdown);
+    process.on("SIGTERM", shutdown);
+  });
+}
+
+async function syncSkillCmd(args: string[]): Promise<void> {
+  if (args.length === 0 || args[0] !== "sync") {
+    throw new Error("usage: agent-kanban skill sync [--global] [--dir DIR]... [--url URL]");
+  }
+  const rest = args.slice(1);
+  const globalFlag = hasFlag(rest, "global");
+  let dirs = readMultiFlag(rest, "dir");
+  const srcUrl = readFlag(rest, "url") || DEFAULT_SKILL_URL;
+
+  const { files, skipped } = await fetchAllSkills(srcUrl);
+  for (const err of skipped) {
+    console.error(`warning: ${err.message}`);
+  }
+
+  if (dirs.length === 0) {
+    const base = globalFlag ? os.homedir() : process.cwd();
+    dirs = [path.join(base, ".claude", "skills")];
+    if (existsSync(path.join(base, ".codex"))) {
+      dirs.push(path.join(base, ".codex", "skills"));
+    }
+    if (existsSync(path.join(base, ".agents"))) {
+      dirs.push(path.join(base, ".agents", "skills"));
+    }
+  }
+
+  const paths = installSkills(files, ...dirs);
+  for (const p of paths) {
+    console.log(`installed ${p}`);
+  }
+}
+
+async function main() {
+  const args = Bun.argv.slice(2);
+  let cmd = "serve";
+  let rest = args;
+  if (args.length > 0 && !args[0].startsWith("-")) {
+    cmd = args[0];
+    rest = args.slice(1);
+  }
+
+  try {
+    if (cmd === "serve") {
+      await serve(rest);
+    } else if (cmd === "skill") {
+      await syncSkillCmd(rest);
+    } else if (cmd === "version") {
+      console.log(VERSION);
+    } else {
+      process.stderr.write(USAGE);
+      process.exit(2);
+    }
+  } catch (err) {
+    console.error(`error: ${(err as Error).message}`);
+    process.exit(1);
+  }
+}
+
+if (import.meta.main) {
+  void main();
+}
