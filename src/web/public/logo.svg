@@ -1,8 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>DuxTea</title>
-  <rect width="64" height="64" rx="15" fill="#111317"/>
-  <rect x=".75" y=".75" width="62.5" height="62.5" rx="14.25" fill="none" stroke="#fff" stroke-opacity=".08" stroke-width="1.5"/>
-  <rect x="10.5" y="13" width="12.5" height="32" rx="4" fill="#61afef"/>
-  <rect x="25.75" y="13" width="12.5" height="22" rx="4" fill="#e5c07b"/>
-  <rect x="41" y="13" width="12.5" height="38" rx="4" fill="#98c379"/>
+  <defs>
+    <linearGradient id="duxtea-bg" x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#1e293b"/>
+    </linearGradient>
+    <linearGradient id="duxtea-leaf" x1="20" y1="14" x2="48" y2="44" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34d399"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+  </defs>
+  <rect x="6" y="6" width="52" height="52" rx="14" fill="url(#duxtea-bg)" stroke="#334155" stroke-width="1.5"/>
+  <!-- Stylized tea leaf framing three kanban bars -->
+  <path d="M46 16C34 16 22 22 18 34c-1.4 4.2-.6 8.4 1.8 11.4 3 2.4 7.2 3.2 11.4 1.8C43.2 43.2 48 31 46 16Z" fill="url(#duxtea-leaf)" fill-opacity="0.22" stroke="url(#duxtea-leaf)" stroke-width="2" stroke-linejoin="round"/>
+  <rect x="21" y="25" width="5" height="16" rx="2.5" fill="#60a5fa"/>
+  <rect x="29.5" y="21" width="5" height="20" rx="2.5" fill="#fbbf24"/>
+  <rect x="38" y="27" width="5" height="14" rx="2.5" fill="#34d399"/>
 </svg>
