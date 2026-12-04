@@ -114,6 +114,29 @@ describe("store core", () => {
       expect(meta.labels[0].tasks).toBe(1);
       expect(meta.columns).toEqual(full.columns);
       expect(s.counts()).toEqual({ open: 2, total: 3 });
+
+      // cross-project search and filter operators
+      expect(db.search("other", 10).map((h) => h.project)).toEqual([other.id]);
+      expect(db.search("label:defect", 10).length).toBe(0);
+      const humanHits = db.search("is:human", 10);
+      expect(humanHits.length).toBe(1);
+      expect(humanHits[0].human).toBe(true);
+
+      s.addComment("claude", "mcp", { id: a.id, text: "hi" });
+      const commentHits = db.search("is:open hi", 10);
+      expect(commentHits.length).toBe(1);
+      expect(commentHits[0].id).toBe(a.id);
+      expect(commentHits[0].where).toBe("comment by claude");
+      expect(commentHits[0].snippet).toBe("hi");
+
+      const doneHits = db.search("project:demo is:done", 10);
+      expect(doneHits.length).toBe(1);
+      expect(doneHits[0].id).toBe("KB-3");
+      expect(doneHits[0].columnName).toBe("Done");
+
+      const labelHits = db.search("label:docs", 10);
+      expect(labelHits.length).toBe(1);
+      expect(labelHits[0].id).toBe(a.id);
     });
   });
 });

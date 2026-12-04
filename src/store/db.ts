@@ -7,8 +7,9 @@ import {
   defaultLabels,
   defaultPerms,
 } from "../shared/constants";
-import type { Column, Event, Project, Settings } from "../shared/types";
-import { ProjectStore, checkRoles, getColumns, insertColumn, putMeta } from "./store";
+import { parseSearchQuery, rankSearch, type SearchProjectData } from "../shared/search";
+import type { Column, Event, Project, SearchHit, Settings, Task } from "../shared/types";
+import { ProjectStore, checkRoles, getColumns, getMembers, insertColumn, putMeta } from "./store";
 
 const SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
@@ -399,6 +400,78 @@ export class KanbanDB {
 
   reconcile(pid: string): void {
     this.onReconcile?.(pid);
+  }
+
+  search(raw: string, limit = 40): SearchHit[] {
+    const parsed = parseSearchQuery(raw);
+    const hasTerms = parsed.terms.length > 0;
+    const projects = this.projects();
+    const members = getMembers(this.db);
+
+    const data: SearchProjectData[] = projects.map((project) => {
+      const columns = getColumns(this.db, project.id);
+      const descrCol = hasTerms ? "descr" : "'' AS descr";
+      const rows = this.db
+        .query(
+          `SELECT id,title,${descrCol},col,priority,assignee,due,labels,updated,human FROM tasks WHERE project=? ORDER BY pos`
+        )
+        .all(project.id) as Array<{
+        id: string;
+        title: string;
+        descr: string;
+        col: string;
+        priority: string;
+        assignee: string;
+        due: string;
+        labels: string;
+        updated: number;
+        human: number;
+      }>;
+
+      const byId = new Map<string, Task & { comments: Array<{ who: string; text: string }> }>();
+      const tasks: Array<Task & { comments: Array<{ who: string; text: string }> }> = rows.map(
+        (r) => {
+          let labels: string[] = [];
+          try {
+            const p = JSON.parse(r.labels);
+            if (Array.isArray(p)) labels = p;
+          } catch {
+            labels = [];
+          }
+          const t: Task & { comments: Array<{ who: string; text: string }> } = {
+            id: r.id,
+            title: r.title,
+            description: r.descr,
+            column: r.col,
+            priority: r.priority,
+            ...(r.assignee ? { assignee: r.assignee } : {}),
+            ...(r.due ? { due: r.due } : {}),
+            labels,
+            checklist: [],
+            comments: [],
+            pos: 0,
+            created: 0,
+            updated: r.updated,
+            ...(r.human ? { human: true } : {}),
+          };
+          byId.set(t.id, t);
+          return t;
+        }
+      );
+
+      if (hasTerms) {
+        const crows = this.db
+          .query(`SELECT task_id,who,text FROM comments WHERE project=? ORDER BY id`)
+          .all(project.id) as Array<{ task_id: string; who: string; text: string }>;
+        for (const cr of crows) {
+          byId.get(cr.task_id)?.comments.push({ who: cr.who, text: cr.text });
+        }
+      }
+
+      return { project, columns, tasks };
+    });
+
+    return rankSearch(raw, data, members, limit);
   }
 
   /**

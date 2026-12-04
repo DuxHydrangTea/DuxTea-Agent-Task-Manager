@@ -1,5 +1,17 @@
 import { Hono } from "hono";
-import type { CommentInput, MoveInput, ProjectSummary, TaskInput, TaskPatch } from "../shared/types";
+import type {
+  Board,
+  Column,
+  CommentInput,
+  Label,
+  Member,
+  MoveInput,
+  ProjectSummary,
+  RenameInput,
+  Settings,
+  TaskInput,
+  TaskPatch,
+} from "../shared/types";
 import type { KanbanDB } from "../store/db";
 import type { ProjectStore } from "../store/store";
 import { localOnly } from "./middleware";
@@ -34,6 +46,34 @@ const ops: Record<string, OpFn> = {
   set_human: (s, who, body) => {
     const { id, human } = (body ?? {}) as { id?: string; human?: boolean };
     return s.updateTask(who, "ui", { id: id ?? "", human: Boolean(human) });
+  },
+  save_settings: (s, who, body) => {
+    s.saveSettings(who, body as Settings);
+    return null;
+  },
+  save_columns: (s, who, body) => {
+    s.saveColumns(who, body as Column[]);
+    return null;
+  },
+  save_members: (s, who, body) => {
+    s.saveMembers(who, body as Member[]);
+    return null;
+  },
+  save_labels: (s, who, body) => {
+    s.saveLabels(who, body as Label[]);
+    return null;
+  },
+  rename_label: (s, who, body) => {
+    s.renameLabel(who, body as RenameInput);
+    return null;
+  },
+  delete_all_tasks: (s, who) => {
+    s.deleteAllTasks(who);
+    return null;
+  },
+  import: (s, who, body) => {
+    s.importBoard(who, body as Board);
+    return null;
   },
 };
 
@@ -130,6 +170,38 @@ export function createApp(db?: KanbanDB): Hono {
       const body = (await readJsonBody(c.req.raw, MAX_META_BODY)) as { id?: string };
       db.removeProject(body.id ?? "");
       return c.json({ ok: true });
+    } catch (err) {
+      return c.json({ error: (err as Error).message }, 400);
+    }
+  });
+
+  app.get("/api/search", (c) => {
+    try {
+      const q = c.req.query("q") ?? "";
+      return c.json(db.search(q, 40));
+    } catch (err) {
+      return c.json({ error: (err as Error).message }, 400);
+    }
+  });
+
+  app.get("/api/p/:pid/export", (c) => {
+    let store: ProjectStore;
+    try {
+      store = db.project(c.req.param("pid"));
+    } catch (err) {
+      return c.json({ error: (err as Error).message }, 404);
+    }
+    try {
+      const board = store.board();
+      board.events = [];
+      board.seen = {};
+      delete board.sync;
+      return new Response(JSON.stringify(board, null, 2), {
+        headers: {
+          "Content-Type": "application/json",
+          "Content-Disposition": `attachment; filename="kanban-${store.projectID()}.json"`,
+        },
+      });
     } catch (err) {
       return c.json({ error: (err as Error).message }, 400);
     }

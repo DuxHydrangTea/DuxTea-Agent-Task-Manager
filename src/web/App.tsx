@@ -3,18 +3,45 @@ import { ActivitySide } from "./components/ActivitySide";
 import { Board } from "./components/Board";
 import { DiagramModal } from "./components/DiagramModal";
 import { Header } from "./components/Header";
+import { Palette, closePalette, openPalette, palOpen } from "./components/Palette";
 import { ProjectsSidebar } from "./components/ProjectsSidebar";
+import { SettingsDrawer, closeSettings } from "./components/SettingsDrawer";
 import { TaskDrawer } from "./components/TaskDrawer";
 import { bootApp, closeTask, projOpen, routeFromHash, toastMsg, toggleProjects } from "./state/board";
 import { connectSSE, sideOpen, toggleSide } from "./state/sse";
+import { applyAppearance } from "./state/theme";
 
 export default function App() {
   onMount(() => {
+    applyAppearance();
     void bootApp();
     const stopSSE = connectSSE();
     const onHash = () => routeFromHash();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") closeTask();
+      const target = e.target as HTMLElement | null;
+      const inInput =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable);
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        if (palOpen()) closePalette();
+        else openPalette();
+        return;
+      }
+      if (e.key === "/" && !inInput) {
+        e.preventDefault();
+        openPalette();
+        return;
+      }
+      if (e.key === "Escape") {
+        closePalette();
+        closeSettings();
+        closeTask();
+      }
     };
     window.addEventListener("hashchange", onHash);
     window.addEventListener("keydown", onKey);
@@ -82,6 +109,8 @@ export default function App() {
       </div>
 
       <TaskDrawer />
+      <SettingsDrawer />
+      <Palette />
       <DiagramModal />
 
       <div class={`toast ${toastMsg() ? "show" : ""}`} role="alert">

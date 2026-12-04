@@ -5,6 +5,8 @@ import {
   PRIO_COLOR,
   PRIO_ORDER,
   boardState,
+  filterText,
+  filterWho,
   isArchived,
   isFinished,
   isTopLevel,
@@ -42,9 +44,18 @@ export function Board() {
   }
 
   function columnTasks(colId: string): Task[] {
-    const visible = boardState.tasks.filter(
-      (t) => t.column === colId && isTopLevel(t) && !isArchived(t)
-    );
+    const q = filterText().trim().toLowerCase();
+    const who = filterWho();
+    const visible = boardState.tasks.filter((t) => {
+      if (t.column !== colId || !isTopLevel(t) || isArchived(t)) return false;
+      if (who === "__none" && t.assignee) return false;
+      if (who && who !== "__none" && t.assignee !== who) return false;
+      if (q) {
+        const hay = `${t.id} ${t.title} ${t.description} ${t.labels.join(" ")}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
     return sortTasks(visible);
   }
 

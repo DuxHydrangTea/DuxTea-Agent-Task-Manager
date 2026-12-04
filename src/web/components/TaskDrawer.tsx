@@ -425,6 +425,24 @@ export function TaskDrawer() {
                       </div>
 
                       <div class="prop">
+                        <span>Human only</span>
+                        <div class="hrow">
+                          <input
+                            type="checkbox"
+                            class="toggle"
+                            checked={Boolean(t().human)}
+                            onChange={(e) =>
+                              void saveAndReload("set_human", {
+                                id: t().id,
+                                human: e.currentTarget.checked,
+                              })
+                            }
+                          />
+                          <small>Agents skip this task</small>
+                        </div>
+                      </div>
+
+                      <div class="prop">
                         <span>Labels</span>
                         <div class="chips">
                           <For each={t().labels}>

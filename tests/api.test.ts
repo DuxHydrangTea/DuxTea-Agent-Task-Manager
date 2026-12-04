@@ -87,4 +87,54 @@ describe("HTTP API, localOnly middleware & SSE", () => {
       await reader.cancel().catch(() => {});
     });
   });
+
+  test("supports search, export, settings, and set_human endpoints", async () => {
+    await withApi(async (app) => {
+      await app.request("http://127.0.0.1:7777/api/p/demo/create_task", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: "Auth flow", labels: ["bug"], priority: "high" }),
+      });
+
+      await app.request("http://127.0.0.1:7777/api/p/demo/set_human", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: "KB-1", human: true }),
+      });
+
+      const searchRes = await app.request(
+        "http://127.0.0.1:7777/api/search?q=is:human%20prio:high%20%23bug"
+      );
+      expect(searchRes.status).toBe(200);
+      const hits = (await searchRes.json()) as Array<{ id: string; human?: boolean }>;
+      expect(hits.length).toBe(1);
+      expect(hits[0].id).toBe("KB-1");
+      expect(hits[0].human).toBe(true);
+
+      const saveStRes = await app.request("http://127.0.0.1:7777/api/p/demo/save_settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          board: "Demo Renamed",
+          prefix: "DM",
+          defaultCol: "todo",
+          defaultAssignee: "",
+          archiveDays: 7,
+          perms: { create: true, edit: true, finish: true },
+        }),
+      });
+      expect(saveStRes.status).toBe(200);
+
+      const exportRes = await app.request("http://127.0.0.1:7777/api/p/demo/export");
+      expect(exportRes.status).toBe(200);
+      expect(exportRes.headers.get("content-disposition")).toContain("kanban-demo.json");
+      const exported = (await exportRes.json()) as {
+        settings: { prefix: string; perms: Record<string, boolean> };
+        events: unknown[];
+      };
+      expect(exported.settings.prefix).toBe("DM");
+      expect(exported.settings.perms.finish).toBe(true);
+      expect(exported.events.length).toBe(0);
+    });
+  });
 });

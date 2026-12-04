@@ -1,13 +1,21 @@
-import { Show, createSignal } from "solid-js";
+import { For, Show, createSignal } from "solid-js";
 import {
   boardState,
+  filterText,
+  filterWho,
   online,
+  openTask,
   projId,
   renameProject,
-  savedLabel,
   saveAndReload,
-  openTask,
+  savedLabel,
+  setFilterText,
+  setFilterWho,
+  setSortMode,
+  sortMode,
 } from "../state/board";
+import { openPalette } from "./Palette";
+import { openSettings } from "./SettingsDrawer";
 
 export function Header() {
   const [renaming, setRenaming] = createSignal(false);
@@ -67,6 +75,46 @@ export function Header() {
       <span style={{ color: "var(--muted)", "font-size": "12px" }}>{savedLabel()}</span>
 
       <div class="spacer" />
+
+      <input
+        class="search"
+        placeholder="Filter board..."
+        value={filterText()}
+        onInput={(e) => setFilterText(e.currentTarget.value)}
+      />
+
+      <select
+        class="ctl"
+        aria-label="Filter by assignee"
+        value={filterWho()}
+        onChange={(e) => setFilterWho(e.currentTarget.value)}
+      >
+        <option value="">All assignees</option>
+        <option value="__none">Unassigned</option>
+        <For each={boardState.members}>
+          {(m) => <option value={m.name}>{m.name}</option>}
+        </For>
+      </select>
+
+      <select
+        class="ctl"
+        aria-label="Sort order"
+        value={sortMode()}
+        onChange={(e) => setSortMode(e.currentTarget.value)}
+      >
+        <option value="updated">Sort: Updated</option>
+        <option value="manual">Sort: Manual</option>
+        <option value="priority">Sort: Priority</option>
+        <option value="created">Sort: Created</option>
+      </select>
+
+      <button class="ctl" type="button" onClick={() => openPalette()} title="Global search (/)">
+        🔎 <span class="kbd">/</span>
+      </button>
+
+      <button class="ctl" type="button" onClick={() => openSettings()} title="Settings">
+        ⚙ Settings
+      </button>
 
       <button class="btn" type="button" onClick={() => void addNewTask()}>
         + New task
