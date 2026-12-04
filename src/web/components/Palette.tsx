@@ -79,7 +79,7 @@ export function Palette() {
         class="palette"
         role="dialog"
         aria-modal="true"
-        aria-label="Global search"
+        aria-label="Tìm kiếm toàn cục"
         onClick={(e) => {
           if (e.target === e.currentTarget) closePalette();
         }}
@@ -89,7 +89,7 @@ export function Palette() {
             <span>🔎</span>
             <input
               ref={inputRef}
-              placeholder="Search tasks across all projects (e.g. is:open @claude #bug prio:high)..."
+              placeholder="Tìm công việc trên mọi dự án (vd: is:open @claude #bug prio:high)..."
               value={query()}
               onInput={(e) => {
                 const val = e.currentTarget.value;
@@ -104,7 +104,7 @@ export function Palette() {
           <div class="presults">
             <Show
               when={hits().length > 0}
-              fallback={<div class="pempty">No matching tasks</div>}
+              fallback={<div class="pempty">Không tìm thấy công việc phù hợp</div>}
             >
               <For each={hits()}>
                 {(hit, idx) => (
@@ -139,7 +139,7 @@ export function Palette() {
           </div>
 
           <div class="pfoot">
-            <span>Filters:</span>
+            <span>Bộ lọc:</span>
             <For each={QUICK_FILTERS}>
               {(chip) => (
                 <button

@@ -16,6 +16,7 @@ import {
 } from "../state/board";
 import { CommentBubble } from "./CommentBubble";
 import { MarkdownView } from "./MarkdownView";
+import { planStatusLabel, priorityLabel } from "../lib/vi";
 
 export function TaskDrawer() {
   const task = createMemo(() => boardState.tasks.find((t) => t.id === openTaskId()));
@@ -92,7 +93,7 @@ export function TaskDrawer() {
   async function removeTask() {
     const t = task();
     if (!t) return;
-    if (!confirm(`Delete ${t.id} "${t.title}"?`)) return;
+    if (!confirm(`Xóa công việc ${t.id} "${t.title}"?`)) return;
     await saveAndReload("delete_task", { id: t.id });
     closeTask();
   }
@@ -131,7 +132,7 @@ export function TaskDrawer() {
   return (
     <>
       <div class={`scrim ${task() ? "show" : ""}`} onClick={() => closeTask()} />
-      <aside class={`drawer ${task() ? "open" : ""}`} aria-label="Task details">
+      <aside class={`drawer ${task() ? "open" : ""}`} aria-label="Chi tiết công việc">
         <Show when={task()}>
           {(t) => {
             const doneCount = () => t().checklist.filter((c) => c.done).length;
@@ -139,9 +140,9 @@ export function TaskDrawer() {
               <>
                 <div class="d-top">
                   <span>{t().id}</span>
-                  <span class={`live ${liveSaved() ? "show" : ""}`}>Saved</span>
+                  <span class={`live ${liveSaved() ? "show" : ""}`}>Đã lưu</span>
                   <div class="spacer" />
-                  <button class="icon-btn" type="button" onClick={() => closeTask()} title="Close">
+                  <button class="icon-btn" type="button" onClick={() => closeTask()} title="Đóng">
                     ✕
                   </button>
                 </div>
@@ -166,7 +167,7 @@ export function TaskDrawer() {
                     <Show when={t().parent}>
                       {(pid) => (
                         <div class="d-sub">
-                          Sub-task of{" "}
+                          Công việc con của{" "}
                           <button
                             type="button"
                             class="icon-btn"
@@ -180,7 +181,7 @@ export function TaskDrawer() {
 
                     <div class="d-sec">
                       <h4>
-                        <span>Description</span>
+                        <span>Mô tả</span>
                         <button
                           type="button"
                           class="icon-btn"
@@ -189,7 +190,7 @@ export function TaskDrawer() {
                             setEditingDesc((v) => !v);
                           }}
                         >
-                          {editingDesc() ? "Preview" : "Edit"}
+                          {editingDesc() ? "Xem trước" : "Chỉnh sửa"}
                         </button>
                       </h4>
 
@@ -199,7 +200,7 @@ export function TaskDrawer() {
                           <div class="desc-view" onClick={() => setEditingDesc(true)}>
                             <Show
                               when={descDraft().trim().length > 0}
-                              fallback={<span class="ph">Click to add Markdown description...</span>}
+                              fallback={<span class="ph">Nhấn để thêm mô tả Markdown...</span>}
                             >
                               <MarkdownView text={descDraft()} />
                             </Show>
@@ -209,7 +210,7 @@ export function TaskDrawer() {
                         <textarea
                           class="d-desc"
                           autofocus
-                          placeholder="Add task details (GFM Markdown, code blocks, ```mermaid diagrams)..."
+                          placeholder="Thêm chi tiết công việc (hỗ trợ Markdown, code block, sơ đồ ```mermaid)..."
                           value={descDraft()}
                           onInput={(e) => {
                             const val = e.currentTarget.value;
@@ -229,7 +230,7 @@ export function TaskDrawer() {
 
                     <div class="d-sec">
                       <h4>
-                        <span>Checklist</span>
+                        <span>Danh sách kiểm tra</span>
                         <Show when={t().checklist.length > 0}>
                           <span>
                             {doneCount()}/{t().checklist.length}
@@ -257,7 +258,7 @@ export function TaskDrawer() {
                               type="button"
                               class="icon-btn"
                               onClick={() => removeCheck(idx())}
-                              title="Remove item"
+                              title="Xóa mục"
                             >
                               ✕
                             </button>
@@ -267,7 +268,7 @@ export function TaskDrawer() {
 
                       <input
                         class="add-line"
-                        placeholder="+ Add checklist item (Enter)"
+                        placeholder="+ Thêm mục kiểm tra (Enter)"
                         value={newCheckText()}
                         onInput={(e) => setNewCheckText(e.currentTarget.value)}
                         onKeyDown={(e) => {
@@ -281,7 +282,7 @@ export function TaskDrawer() {
 
                     <Show when={!t().parent}>
                       <div class="d-sec">
-                        <h4>Sub-tasks ({subs().length})</h4>
+                        <h4>Công việc con ({subs().length})</h4>
                         <div class="subs">
                           <For each={subs()}>
                             {(sub) => (
@@ -297,7 +298,7 @@ export function TaskDrawer() {
                         </div>
                         <input
                           class="add-line"
-                          placeholder="+ Add sub-task (Enter)"
+                          placeholder="+ Thêm công việc con (Enter)"
                           value={newSubTitle()}
                           onInput={(e) => setNewSubTitle(e.currentTarget.value)}
                           onKeyDown={(e) => {
@@ -311,7 +312,7 @@ export function TaskDrawer() {
                     </Show>
 
                     <div class="d-sec">
-                      <h4>Comments ({t().comments.length})</h4>
+                      <h4>Bình luận ({t().comments.length})</h4>
                       <For each={threads()}>
                         {(th) => (
                           <CommentBubble
@@ -324,7 +325,7 @@ export function TaskDrawer() {
 
                       <div class="compose">
                         <textarea
-                          placeholder="Add a comment (Markdown & Mermaid supported)..."
+                          placeholder="Viết bình luận (hỗ trợ Markdown & Mermaid)..."
                           value={newComment()}
                           onInput={(e) => setNewComment(e.currentTarget.value)}
                           onKeyDown={(e) => {
@@ -335,9 +336,9 @@ export function TaskDrawer() {
                           }}
                         />
                         <div class="row">
-                          <small style={{ color: "var(--muted)" }}>Ctrl+Enter to send</small>
+                          <small style={{ color: "var(--muted)" }}>Ctrl+Enter để gửi</small>
                           <button type="button" class="btn" onClick={() => void postComment()}>
-                            Comment
+                            Gửi bình luận
                           </button>
                         </div>
                       </div>
@@ -347,7 +348,7 @@ export function TaskDrawer() {
                   <aside class="d-side">
                     <div class="props">
                       <div class="prop">
-                        <span>Column</span>
+                        <span>Cột</span>
                         <select
                           value={t().column}
                           onChange={(e) =>
@@ -364,7 +365,7 @@ export function TaskDrawer() {
                       </div>
 
                       <div class="prop">
-                        <span>Priority</span>
+                        <span>Độ ưu tiên</span>
                         <select
                           value={t().priority}
                           onChange={(e) =>
@@ -372,20 +373,20 @@ export function TaskDrawer() {
                           }
                         >
                           <For each={boardState.priorities}>
-                            {(p) => <option value={p}>{p}</option>}
+                            {(p) => <option value={p}>{priorityLabel(p)}</option>}
                           </For>
                         </select>
                       </div>
 
                       <div class="prop">
-                        <span>Assignee</span>
+                        <span>Phụ trách</span>
                         <select
                           value={t().assignee ?? ""}
                           onChange={(e) =>
                             patchField(t().id, { assignee: e.currentTarget.value })
                           }
                         >
-                          <option value="">Unassigned</option>
+                          <option value="">Chưa giao</option>
                           <For each={boardState.members}>
                             {(m) => (
                               <option value={m.name} disabled={Boolean(t().human && m.agent)}>
@@ -398,7 +399,7 @@ export function TaskDrawer() {
                       </div>
 
                       <div class="prop">
-                        <span>Due date</span>
+                        <span>Hạn chót</span>
                         <input
                           type="date"
                           value={t().due ?? ""}
@@ -407,7 +408,7 @@ export function TaskDrawer() {
                       </div>
 
                       <div class="prop">
-                        <span>Link</span>
+                        <span>Liên kết</span>
                         <div class="linkrow">
                           <input
                             type="url"
@@ -426,7 +427,7 @@ export function TaskDrawer() {
                       </div>
 
                       <div class="prop">
-                        <span>Human only</span>
+                        <span>Chỉ người dùng</span>
                         <div class="hrow">
                           <input
                             type="checkbox"
@@ -439,13 +440,13 @@ export function TaskDrawer() {
                               })
                             }
                           />
-                          <small>Agents skip this task</small>
+                          <small>Agent sẽ bỏ qua thẻ này</small>
                         </div>
                       </div>
 
                       <Show when={t().plan || t().planStatus}>
                         <div class="prop">
-                          <span>Plan</span>
+                          <span>Kế hoạch</span>
                           <button
                             type="button"
                             class="ctl"
@@ -455,13 +456,13 @@ export function TaskDrawer() {
                               openPlan(id);
                             }}
                           >
-                            v{t().planVersion ?? 1} · {t().planStatus} ↗
+                            v{t().planVersion ?? 1} · {planStatusLabel(t().planStatus ?? "")} ↗
                           </button>
                         </div>
                       </Show>
 
                       <div class="prop">
-                        <span>Labels</span>
+                        <span>Nhãn</span>
                         <div class="chips">
                           <For each={t().labels}>
                             {(lbl) => (
@@ -481,7 +482,7 @@ export function TaskDrawer() {
                                 e.currentTarget.value = "";
                               }}
                             >
-                              <option value="">+ label</option>
+                              <option value="">+ nhãn</option>
                               <For each={availableLabels()}>
                                 {(lbl) => <option value={lbl.name}>{lbl.name}</option>}
                               </For>
@@ -494,9 +495,9 @@ export function TaskDrawer() {
                 </div>
 
                 <div class="d-foot">
-                  <span>Updated {new Date(t().updated).toLocaleString()}</span>
+                  <span>Cập nhật {new Date(t().updated).toLocaleString()}</span>
                   <button type="button" class="icon-btn danger" onClick={() => void removeTask()}>
-                    Delete task
+                    Xóa công việc
                   </button>
                 </div>
               </>

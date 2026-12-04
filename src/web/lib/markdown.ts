@@ -95,7 +95,7 @@ function attachExpandButton(box: HTMLElement) {
   const btn = document.createElement("button");
   btn.type = "button";
   btn.className = "dg-expand";
-  btn.title = "Expand diagram";
+  btn.title = "Phóng to sơ đồ";
   btn.innerHTML =
     '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>';
   const open = () => {
@@ -157,7 +157,7 @@ export async function hydrateMarkdown(root: HTMLElement): Promise<void> {
         attachExpandButton(box);
       } catch (err) {
         box.classList.add("mermaid-err");
-        box.textContent = `Mermaid error: ${(err as Error).message}\n\n${def}`;
+        box.textContent = `Lỗi sơ đồ Mermaid: ${(err as Error).message}\n\n${def}`;
       }
     }
   }

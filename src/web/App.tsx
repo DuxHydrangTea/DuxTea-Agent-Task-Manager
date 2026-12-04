@@ -63,11 +63,11 @@ export default function App() {
 
   return (
     <>
-      <nav class="rail" aria-label="Navigation">
+      <nav class="rail" aria-label="Điều hướng">
         <button
           type="button"
           class={projOpen() ? "on" : ""}
-          title="Projects"
+          title="Dự án"
           onClick={() => toggleProjects()}
         >
           <svg
@@ -87,7 +87,7 @@ export default function App() {
         <button
           type="button"
           class={sideOpen() ? "on" : ""}
-          title="Activity & MCP"
+          title="Hoạt động & MCP"
           onClick={() => toggleSide()}
         >
           <svg

@@ -25,6 +25,7 @@ import {
   taskPulses,
 } from "../state/motion";
 import { Avatar } from "./Icon";
+import { priorityLabel } from "../lib/vi";
 
 export function Board() {
   const [dragId, setDragId] = createSignal<string | null>(null);
@@ -127,7 +128,7 @@ export function Board() {
               >
                 <Show
                   when={tasks().length > 0}
-                  fallback={<div class="empty">No tasks</div>}
+                  fallback={<div class="empty">Chưa có công việc</div>}
                 >
                   <For each={tasks()}>
                     {(t) => {
@@ -173,8 +174,8 @@ export function Board() {
                           <div class="id">
                             <span>{t.id}</span>
                             <Show when={t.human}>
-                              <span class="human" title="Human-only">
-                                Human only
+                              <span class="human" title="Chỉ dành cho người dùng">
+                                Chỉ người dùng
                               </span>
                             </Show>
                           </div>
@@ -203,7 +204,7 @@ export function Board() {
                           <div class="meta">
                             <span class="prio">
                               <i style={{ background: PRIO_COLOR[t.priority] ?? "var(--p-med)" }} />
-                              {t.priority}
+                              {priorityLabel(t.priority)}
                             </span>
 
                             <For each={t.labels}>
@@ -267,13 +268,13 @@ export function Board() {
                         setQuickTitle("");
                       }}
                     >
-                      + Add card
+                      + Thêm thẻ
                     </button>
                   }
                 >
                   <input
                     autofocus
-                    placeholder="Task title (Enter to save)"
+                    placeholder="Tiêu đề công việc (Enter để lưu)"
                     value={quickTitle()}
                     onInput={(e) => setQuickTitle(e.currentTarget.value)}
                     onBlur={() => void submitQuick(col.id)}

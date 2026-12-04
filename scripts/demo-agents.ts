@@ -16,8 +16,8 @@ async function checkHealth(): Promise<void> {
     const res = await fetch(`${BASE}/api/health`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
   } catch (err) {
-    console.error(`Server unreachable at ${BASE}/api/health (${(err as Error).message}).`);
-    console.error("Start the server first: .\\bin\\agent-kanban.exe serve (or bun run dev)");
+    console.error(`Không kết nối được server tại ${BASE}/api/health (${(err as Error).message}).`);
+    console.error("Hãy chạy server trước: .\\bin\\agent-kanban.exe serve (hoặc bun run dev)");
     process.exit(1);
   }
 }
@@ -27,7 +27,7 @@ async function pickProject(): Promise<string> {
   const data = (await res.json()) as { projects?: ProjectSummary[] };
   const projects = data.projects ?? [];
   if (projects.length === 0) {
-    throw new Error("No projects found. Run `bun run seed:demo --reset` first.");
+    throw new Error("Chưa có dự án nào. Hãy chạy `bun run seed:demo --reset` trước.");
   }
   const preferred = projects.find((p) => p.id === "agent-kanban-bun") ?? projects[0];
   return preferred.id;
@@ -35,7 +35,7 @@ async function pickProject(): Promise<string> {
 
 async function loadBoard(pid: string): Promise<Board> {
   const res = await fetch(`${BASE}/api/p/${encodeURIComponent(pid)}/board`);
-  if (!res.ok) throw new Error(`GET board failed: ${res.status}`);
+  if (!res.ok) throw new Error(`GET board lỗi: ${res.status}`);
   return (await res.json()) as Board;
 }
 
@@ -68,12 +68,12 @@ async function callMcp(
     };
     const text = json.result?.content?.map((c) => c.text ?? "").join("\n") ?? "";
     if (json.error || json.result?.isError) {
-      log(agent, `warn (${name}): ${json.error?.message || text}`);
+      log(agent, `cảnh báo (${name}): ${json.error?.message || text}`);
       return null;
     }
     return text;
   } catch (err) {
-    log(agent, `warn (${name}): ${(err as Error).message}`);
+    log(agent, `cảnh báo (${name}): ${(err as Error).message}`);
     return null;
   }
 }
@@ -88,7 +88,7 @@ function findTask(tasks: Task[], preferredId: string, fallbackCol?: string): Tas
 await checkHealth();
 const pid = await pickProject();
 const board = await loadBoard(pid);
-log("system", `Connected to ${BASE} · project="${pid}" · running ~20s busy multi-agent simulation`);
+log("system", `Đã kết nối ${BASE} · dự án="${pid}" · bắt đầu giả lập đa agent ~20 giây`);
 
 const tTodo1 = findTask(board.tasks, "AK-1", "todo");
 const tTodo2 =
@@ -99,120 +99,124 @@ const tDoing2 =
   board.tasks.find((t) => t.id === "AK-7" && !t.human) ??
   board.tasks.find((t) => t.column === "doing" && !t.human && t.id !== tDoing1?.id && !t.parent);
 
-// Step 1 (0s): claude creates a new task
+// Bước 1 (0s): claude tạo công việc mới
 const createdOut = await callMcp(pid, "claude", "create_task", {
-  title: "Build realtime agent telemetry bar",
+  title: "Xây dựng thanh đo nhịp hoạt động agent realtime",
   priority: "high",
   labels: board.labels.some((l) => l.name === "ui") ? ["ui"] : [],
-  checklist: ["Hook SSE heartbeat metrics", "Animate active agent pills", "Verify dark theme contrast"],
+  checklist: [
+    "Lấy chỉ số nhịp heartbeat từ SSE",
+    "Tạo hiệu ứng pill cho agent đang chạy",
+    "Kiểm tra độ tương phản trên giao diện tối",
+  ],
 });
 const createdId = createdOut?.match(/[A-Z0-9]+-\d+/)?.[0];
-log("claude", `created ${createdId ?? "task"} in Todo`);
+log("claude", `đã tạo ${createdId ?? "thẻ mới"} trong Cần làm`);
 
 await sleep(1800);
 
-// Step 2 (~1.8s): codex starts AK-3 (Todo -> In Progress, 3/3 WIP)
+// Bước 2 (~1.8s): codex nhận AK-3 (Cần làm -> Đang làm)
 if (tTodo2) {
   await callMcp(pid, "codex", "start_task", {
     id: tTodo2.id,
-    note: "Checking SQLite WAL shutdown flush path",
+    note: "Đang kiểm tra luồng flush SQLite WAL khi tắt server trên Windows",
   });
-  log("codex", `moved ${tTodo2.id} Todo -> In Progress`);
+  log("codex", `chuyển ${tTodo2.id}: Cần làm -> Đang làm`);
 }
 
 await sleep(1800);
 
-// Step 3 (~3.6s): gemini ticks checklist on AK-7
+// Bước 3 (~3.6s): gemini tick checklist trên AK-7
 if (tDoing2) {
   const unchecked = tDoing2.checklist.find((c) => !c.done)?.text;
   await callMcp(pid, "gemini", "update_progress", {
     id: tDoing2.id,
     ...(unchecked ? { done: [unchecked] } : {}),
-    note: "Added structured MCP error payload checks",
+    note: "Đã bổ sung kiểm tra cấu trúc lỗi phân quyền MCP",
   });
-  log("gemini", `progressed checklist on ${tDoing2.id}`);
+  log("gemini", `đã cập nhật checklist trên ${tDoing2.id}`);
 }
 
 await sleep(1800);
 
-// Step 4 (~5.4s): claude ticks checklist on AK-4
+// Bước 4 (~5.4s): claude tick checklist trên AK-4
 if (tDoing1) {
   const unchecked = tDoing1.checklist.find((c) => !c.done)?.text;
   await callMcp(pid, "claude", "update_progress", {
     id: tDoing1.id,
     ...(unchecked ? { done: [unchecked] } : {}),
-    note: "Activity feed items now slide in via GSAP",
+    note: "Các mục trong luồng Hoạt động đã trượt vào mượt mà bằng GSAP",
   });
-  log("claude", `progressed checklist on ${tDoing1.id}`);
+  log("claude", `đã cập nhật checklist trên ${tDoing1.id}`);
 }
 
 await sleep(1800);
 
-// Step 5 (~7.2s): codex finishes AK-7 (In Progress -> Review, frees WIP slot)
+// Bước 5 (~7.2s): codex hoàn tất AK-7 (Đang làm -> Chờ duyệt)
 if (tDoing2) {
   await callMcp(pid, "codex", "finish_task", {
     id: tDoing2.id,
-    summary: "MCP rate-limit guardrails implemented and covered by integration tests.",
+    summary: "Đã hoàn thiện cơ chế giới hạn gọi công cụ MCP và bổ sung test tích hợp.",
   });
-  log("codex", `moved ${tDoing2.id} In Progress -> Review`);
+  log("codex", `chuyển ${tDoing2.id}: Đang làm -> Chờ duyệt`);
 }
 
 await sleep(1800);
 
-// Step 6 (~9.0s): claude picks up the newly created task (Todo -> In Progress)
+// Bước 6 (~9.0s): claude bắt đầu thẻ vừa tạo (Cần làm -> Đang làm)
 if (createdId) {
   await callMcp(pid, "claude", "start_task", {
     id: createdId,
-    note: "Starting realtime telemetry bar work",
+    note: "Bắt đầu triển khai thanh đo nhịp hoạt động agent",
   });
-  log("claude", `moved ${createdId} Todo -> In Progress`);
+  log("claude", `chuyển ${createdId}: Cần làm -> Đang làm`);
 }
 
 await sleep(1800);
 
-// Step 7 (~10.8s): gemini reviews AK-4 with a comment
+// Bước 7 (~10.8s): gemini bình luận góp ý trên AK-4
 if (tDoing1) {
   await callMcp(pid, "gemini", "add_comment", {
     id: tDoing1.id,
-    text: "Cross-column GSAP overlay flight stays 60fps under concurrent SSE bursts.",
+    text: "Chuyển động bay qua cột bằng GSAP giữ ổn định 60fps ngay cả khi SSE dồn nhiều sự kiện.",
   });
-  log("gemini", `commented on ${tDoing1.id}`);
+  log("gemini", `đã bình luận trên ${tDoing1.id}`);
 }
 
 await sleep(1800);
 
-// Step 8 (~12.6s): codex hands off AK-3 to gemini
+// Bước 8 (~12.6s): codex bàn giao AK-3 sang gemini
 if (tTodo2) {
   await callMcp(pid, "codex", "update_task", {
     id: tTodo2.id,
     assignee: "gemini",
   });
-  log("codex", `handed off ${tTodo2.id} -> gemini`);
+  log("codex", `bàn giao ${tTodo2.id} -> gemini`);
 }
 
 await sleep(1800);
 
-// Step 9 (~14.4s): claude attaches a Markdown + Mermaid plan to the created task
+// Bước 9 (~14.4s): claude đính kèm kế hoạch Mermaid cho thẻ mới
 if (createdId) {
   await callMcp(pid, "claude", "set_plan", {
     id: createdId,
     status: "awaiting",
-    body: `# Telemetry Bar Plan
+    body: `# Kế hoạch thanh đo nhịp Agent
 
 \`\`\`mermaid
 flowchart LR
-  SSE[SSE Event Stream] --> Metrics[Telemetry Aggregator]
-  Metrics --> Pills[GSAP Agent Pills]
+  SSE[Luồng sự kiện SSE] --> Metrics[Bộ gom chỉ số]
+  Metrics --> Pills[Pill trạng thái GSAP]
 \`\`\`
 
-- Track live active agent count cleanly.`,
+- Theo dõi số lượng agent đang hoạt động theo thời gian thực.`,
   });
-  log("claude", `attached Mermaid plan v1 on ${createdId}`);
+  log("claude", `đã gắn kế hoạch Mermaid v1 cho ${createdId}`);
 }
 
 await sleep(1800);
 
-// Step 10 (~16.2s): claude completes checklist & moves created task to Review
+// Bước 10 (~16.2s): claude đánh dấu hết checklist và chuyển sang Chờ duyệt
 if (createdId) {
   await callMcp(pid, "claude", "update_progress", {
     id: createdId,
@@ -221,20 +225,20 @@ if (createdId) {
   await sleep(900);
   await callMcp(pid, "claude", "finish_task", {
     id: createdId,
-    summary: "Built realtime telemetry bar with GSAP pills and dark-theme verification.",
+    summary: "Đã hoàn thiện thanh đo nhịp agent kèm pill GSAP và kiểm tra dark mode.",
   });
-  log("claude", `moved ${createdId} In Progress -> Review`);
+  log("claude", `chuyển ${createdId}: Đang làm -> Chờ duyệt`);
 }
 
 await sleep(1800);
 
-// Step 11 (~18.9s): gemini claims AK-1 (Todo -> In Progress)
+// Bước 11 (~18.9s): gemini nhận AK-1 (Cần làm -> Đang làm)
 if (tTodo1) {
   await callMcp(pid, "gemini", "start_task", {
     id: tTodo1.id,
-    note: "Wiring J/K and 1-4 keyboard triage shortcuts",
+    note: "Đang gắn phím tắt J/K và 1-4 để phân loại nhanh công việc",
   });
-  log("gemini", `moved ${tTodo1.id} Todo -> In Progress`);
+  log("gemini", `chuyển ${tTodo1.id}: Cần làm -> Đang làm`);
 }
 
-log("system", "Simulation complete!");
+log("system", "Hoàn tất giả lập!");

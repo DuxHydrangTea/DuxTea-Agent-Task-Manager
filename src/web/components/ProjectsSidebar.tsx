@@ -39,9 +39,9 @@ export function ProjectsSidebar() {
   }
 
   return (
-    <aside class={`projects ${projOpen() ? "open" : ""}`} aria-label="Projects">
+    <aside class={`projects ${projOpen() ? "open" : ""}`} aria-label="Dự án">
       <h3>
-        <span>Projects</span>
+        <span>Dự án</span>
       </h3>
 
       <div class="plist">
@@ -83,7 +83,7 @@ export function ProjectsSidebar() {
               <button
                 class="pact"
                 type="button"
-                title="Rename"
+                title="Đổi tên"
                 onClick={(e) => startRename(p.id, p.name, e)}
               >
                 ✎
@@ -91,7 +91,7 @@ export function ProjectsSidebar() {
               <button
                 class="pact del"
                 type="button"
-                title="Delete project"
+                title="Xóa dự án"
                 onClick={(e) => {
                   e.stopPropagation();
                   void deleteProject(p.id);
@@ -107,18 +107,18 @@ export function ProjectsSidebar() {
       <form class="padd" onSubmit={(e) => void handleAdd(e)}>
         <input
           class="inp"
-          placeholder="New project name"
+          placeholder="Tên dự án mới"
           value={addingName()}
           onInput={(e) => setAddingName(e.currentTarget.value)}
         />
         <input
           class="inp"
-          placeholder="Folder path (optional)"
+          placeholder="Đường dẫn thư mục (tùy chọn)"
           value={addingDir()}
           onInput={(e) => setAddingDir(e.currentTarget.value)}
         />
         <button class="btn" type="submit">
-          Add project
+          Thêm dự án
         </button>
       </form>
     </aside>

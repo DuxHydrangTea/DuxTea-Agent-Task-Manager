@@ -32,7 +32,7 @@ export function DiagramModal() {
           }}
         >
           <div class="dg-bar">
-            <span>Diagram viewer</span>
+            <span>Trình xem sơ đồ</span>
             <span class="sp" />
             <button
               type="button"
@@ -48,10 +48,10 @@ export function DiagramModal() {
               +
             </button>
             <button type="button" onClick={() => setScale(1)}>
-              Reset
+              Đặt lại
             </button>
             <button type="button" onClick={() => closeDiagramModal()}>
-              Close
+              Đóng
             </button>
           </div>
 

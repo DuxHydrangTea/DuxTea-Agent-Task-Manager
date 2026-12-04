@@ -1,8 +1,9 @@
 import os from "node:os";
 import path from "node:path";
 import { configDir } from "../src/cli/main";
+import { ROLE_CLOSED, ROLE_DONE } from "../src/shared/constants";
+import type { Check, Column } from "../src/shared/types";
 import { KanbanDB } from "../src/store/db";
-import type { Check } from "../src/shared/types";
 
 function readFlag(args: string[], name: string): string | undefined {
   const prefix = `--${name}=`;
@@ -28,6 +29,14 @@ function currentUser(): string {
   return (cleaned || "me").slice(0, 32);
 }
 
+const VI_COLUMNS: Column[] = [
+  { id: "closed", name: "Không thực hiện", color: "#7f848e", role: ROLE_CLOSED },
+  { id: "todo", name: "Cần làm", color: "#61afef", role: "" },
+  { id: "doing", name: "Đang làm", color: "#d19a66", wip: 3, role: "" },
+  { id: "review", name: "Chờ duyệt", color: "#e5c07b", role: "" },
+  { id: "done", name: "Hoàn thành", color: "#98c379", role: ROLE_DONE },
+];
+
 const args = process.argv.slice(2);
 const reset = args.includes("--reset");
 const dbPath = readFlag(args, "db") || path.join(configDir(), "kanban.db");
@@ -44,7 +53,7 @@ try {
         db.removeProject(p.id);
       }
     }
-    var cleanupTmp = () => {
+    const cleanupTmp = () => {
       try {
         db.removeProject(tmp.id);
       } catch {
@@ -56,10 +65,10 @@ try {
     seedAll();
   }
 
-  console.log(`Seeded Kanban DB at: ${dbPath}`);
+  console.log(`Đã tạo dữ liệu mẫu Kanban DB tại: ${dbPath}`);
   for (const p of db.projects()) {
     const c = db.project(p.id).counts();
-    console.log(`- ${p.id} ("${p.name}"): ${c.open} open / ${c.total} total`);
+    console.log(`- ${p.id} ("${p.name}"): ${c.open} đang mở / ${c.total} tổng`);
   }
 } finally {
   db.close();
@@ -72,7 +81,6 @@ function seedAll(afterProjects?: () => void): void {
 
   const main = db.project(mainProj.id);
 
-  // Members: human + 3 AI coding agents
   const existingMembers = main.board().members;
   const myMember = existingMembers.find((m) => m.name === me) ?? {
     name: me,
@@ -87,7 +95,8 @@ function seedAll(afterProjects?: () => void): void {
     { name: "gemini", color: "#4285f4", agent: true, icon: "gemini" },
   ]);
 
-  // Configure AK prefix on main project
+  main.saveColumns(me, VI_COLUMNS);
+
   const stMain = main.board().settings;
   main.saveSettings(me, {
     ...stMain,
@@ -95,7 +104,6 @@ function seedAll(afterProjects?: () => void): void {
     prefix: "AK",
   });
 
-  // Labels on main project
   main.saveLabels(me, [
     { name: "feature", color: "#61afef", tasks: 0 },
     { name: "bug", color: "#e06c75", tasks: 0 },
@@ -106,25 +114,25 @@ function seedAll(afterProjects?: () => void): void {
   ]);
 
   if (main.counts().total === 0) {
-    // AK-1 (Todo)
+    // AK-1 (Cần làm)
     main.createTask(me, "ui", {
-      title: "Add keyboard shortcuts for quick card triage",
-      description: "Support `J/K` navigation and `1-4` quick column switching on focused cards.",
+      title: "Thêm phím tắt xử lý nhanh thẻ công việc",
+      description: "Hỗ trợ `J/K` để di chuyển và `1-4` để chuyển cột nhanh trên thẻ đang chọn.",
       column: "todo",
       priority: "medium",
       labels: ["ui", "feature"],
       checklist: [
-        "Map keyboard bindings in App.tsx",
-        "Add shortcut legend in Search Palette",
-        "Ignore shortcuts when typing in inputs",
+        "Ánh xạ tổ hợp phím trong App.tsx",
+        "Hiển thị gợi ý phím tắt trong hộp tìm kiếm",
+        "Bỏ qua phím tắt khi đang gõ trong ô nhập liệu",
       ],
     });
 
-    // AK-2 (Todo, Human-only)
+    // AK-2 (Cần làm, Chỉ người dùng)
     main.createTask(me, "ui", {
-      title: "Approve Q2 release checklist & deployment keys",
+      title: "Phê duyệt checklist phát hành Q2 & khóa triển khai",
       description:
-        "Sensitive production release step — marked **Human only** so coding agents cannot claim or alter it.",
+        "Bước phát hành nhạy cảm — đánh dấu **Chỉ người dùng** để các AI agent không thể tự nhận hoặc chỉnh sửa.",
       column: "todo",
       priority: "high",
       human: true,
@@ -132,54 +140,54 @@ function seedAll(afterProjects?: () => void): void {
       labels: ["docs"],
     });
 
-    // AK-3 (Todo, Urgent bug assigned to codex)
+    // AK-3 (Cần làm, lỗi khẩn cấp giao codex)
     main.createTask("codex", "mcp", {
-      title: "Fix SQLite WAL checkpoint on Windows shutdown",
-      description: "Ensure `db.close()` flushes WAL frames cleanly when Ctrl+C terminates `serve`.",
+      title: "Sửa lỗi flush SQLite WAL khi tắt server trên Windows",
+      description: "Đảm bảo `db.close()` ghi sạch WAL frames khi nhấn Ctrl+C dừng `serve`.",
       column: "todo",
       priority: "urgent",
       assignee: "codex",
       labels: ["bug", "perf"],
-      checklist: ["Audit SIGINT handler", "Add shutdown checkpoint test"],
+      checklist: ["Kiểm tra hàm xử lý SIGINT", "Viết test kiểm tra đóng WAL an toàn"],
     });
 
-    // AK-4 (In Progress, parent with 2 subtasks + partial checklist + comments)
+    // AK-4 (Đang làm, thẻ cha có 2 thẻ con + checklist + bình luận)
     const t4 = main.createTask("claude", "mcp", {
-      title: "GSAP Flip cross-column card flight & agent cues",
+      title: "Hiệu ứng GSAP Flip chuyển cột & chỉ báo agent trực tiếp",
       description:
-        "Animate remote SSE card transitions across columns using `gsap/Flip` while displaying agent-colored pills and landing glow.",
+        "Tạo chuyển động bay mượt giữa các cột qua SSE bằng `gsap/Flip` kèm pill màu agent và hiệu ứng hạ cánh.",
       column: "doing",
       priority: "high",
       assignee: "claude",
       labels: ["ui", "perf"],
       checklist: [
-        "Register Flip plugin in motion.ts",
-        "Compute board diff and agent pulse pills",
-        "Wire Activity feed slide-in transitions",
-        "Verify prefers-reduced-motion fallback",
+        "Đăng ký Flip plugin trong motion.ts",
+        "Tính toán diff bảng & pill trạng thái agent",
+        "Thêm hiệu ứng trượt cho luồng Hoạt động",
+        "Kiểm tra tùy chọn prefers-reduced-motion",
       ],
     });
     main.updateTask("claude", "mcp", {
       id: t4.id,
       checklist: [
-        { text: "Register Flip plugin in motion.ts", done: true },
-        { text: "Compute board diff and agent pulse pills", done: true },
-        { text: "Wire Activity feed slide-in transitions", done: false },
-        { text: "Verify prefers-reduced-motion fallback", done: false },
+        { text: "Đăng ký Flip plugin trong motion.ts", done: true },
+        { text: "Tính toán diff bảng & pill trạng thái agent", done: true },
+        { text: "Thêm hiệu ứng trượt cho luồng Hoạt động", done: false },
+        { text: "Kiểm tra tùy chọn prefers-reduced-motion", done: false },
       ] satisfies Check[],
     });
     main.addComment("claude", "mcp", {
       id: t4.id,
-      text: "Registered `Flip` with GPU-only `transform`/`autoAlpha` tweens and removed CSS `transition: transform` on `.card`.",
+      text: "Đã đăng ký `Flip` dùng thuần `transform`/`autoAlpha` trên GPU và bỏ `transition: transform` xung đột trên `.card`.",
     });
     main.addComment("codex", "mcp", {
       id: t4.id,
-      text: "Verified `diffBoardTasks` ignores project switches and caps FLIP at 12 cards for bulk imports.",
+      text: "Đã kiểm tra `diffBoardTasks` bỏ qua khi chuyển dự án và giới hạn tối đa 12 thẻ khi nhập hàng loạt.",
     });
 
-    // AK-5 & AK-6 (Subtasks of AK-4)
+    // AK-5 & AK-6 (Công việc con của AK-4)
     main.createTask("claude", "mcp", {
-      title: "Register Flip plugin and diffBoardTasks",
+      title: "Đăng ký Flip plugin và diffBoardTasks",
       column: "done",
       priority: "medium",
       assignee: "claude",
@@ -187,7 +195,7 @@ function seedAll(afterProjects?: () => void): void {
       labels: ["perf"],
     });
     main.createTask("claude", "mcp", {
-      title: "Add agent pulse ring & landing glow",
+      title: "Thêm vòng pulse avatar & glow khi hạ cánh",
       column: "doing",
       priority: "medium",
       assignee: "claude",
@@ -195,70 +203,74 @@ function seedAll(afterProjects?: () => void): void {
       labels: ["ui"],
     });
 
-    // AK-7 (In Progress, gemini)
+    // AK-7 (Đang làm, gemini)
     const t7 = main.createTask("gemini", "mcp", {
-      title: "Streamable HTTP MCP tool rate-limit guardrails",
-      description: "Prevent runaway retry loops when MCP agents hit permission errors.",
+      title: "Bảo vệ giới hạn gọi công cụ Streamable HTTP MCP",
+      description: "Ngăn agent lặp vô tận khi gặp lỗi phân quyền từ MCP server.",
       column: "doing",
       priority: "medium",
       assignee: "gemini",
       labels: ["mcp", "feature"],
-      checklist: ["Audit tool schema hints", "Log structured permission errors", "Add integration test"],
+      checklist: [
+        "Rà soát mô tả schema công cụ",
+        "Ghi log lỗi phân quyền rõ ràng",
+        "Bổ sung test tích hợp MCP",
+      ],
     });
     main.updateTask("gemini", "mcp", {
       id: t7.id,
       checklist: [
-        { text: "Audit tool schema hints", done: true },
-        { text: "Log structured permission errors", done: false },
-        { text: "Add integration test", done: false },
+        { text: "Rà soát mô tả schema công cụ", done: true },
+        { text: "Ghi log lỗi phân quyền rõ ràng", done: false },
+        { text: "Bổ sung test tích hợp MCP", done: false },
       ] satisfies Check[],
     });
     main.addComment("gemini", "mcp", {
       id: t7.id,
-      text: "Verified MCP HTTP handler returns clear guidance without triggering retries.",
+      text: "Đã xác nhận MCP HTTP handler trả hướng dẫn rõ ràng thay vì kích hoạt retry liên tục.",
     });
 
-    // AK-8 (Review, complete with Mermaid implementation plan awaiting approval & passage comment)
-    const planBody = `# Two-Way Plan Sync Architecture
+    // AK-8 (Chờ duyệt, có Kế hoạch triển khai + Mermaid + bình luận neo đoạn)
+    const planBody = `# Kiến trúc đồng bộ kế hoạch 2 chiều
 
-## Overview
-Keep implementation plans in SQLite in sync with \`.agent-kanban/plans/\` Markdown files so humans can review plans both on the web UI and directly inside Git diffs.
+## Tổng quan
+Giữ kế hoạch triển khai trong SQLite đồng bộ với thư mục tệp \`.agent-kanban/plans/\` để con người có thể duyệt ngay trên giao diện web hoặc xem trực tiếp trong Git diff.
 
-## Data Flow
+## Luồng dữ liệu
 
 \`\`\`mermaid
 flowchart LR
   Agent[AI Agent MCP] -->|set_plan| DB[(SQLite kanban.db)]
-  DB -->|SSE event| UI[SolidJS Plans Viewer]
+  DB -->|SSE event| UI[Giao diện Kế hoạch]
   DB -->|reconcile| FS[.agent-kanban/plans/*.md]
-  UI -->|approve / comment| DB
-  FS -->|refreshPlans on read| DB
+  UI -->|duyệt / góp ý| DB
+  FS -->|refreshPlans khi đọc| DB
 \`\`\`
 
-## Guardrails
-- Reject path traversal and symlinks outside the repository root.
-- Preserve version history cleanly on plan edits; require human approval before implementation.`;
+## Nguyên tắc an toàn
+- Chặn đường dẫn vượt thư mục gốc (path traversal) và symlink trỏ ra ngoài dự án.
+- Lưu đầy đủ lịch sử phiên bản khi sửa kế hoạch; bắt buộc người dùng duyệt trước khi triển khai.`;
 
     const t8 = main.createTask("claude", "mcp", {
-      title: "Two-way plan sync with passage comments",
-      description: "Sync Markdown & HTML plans cleanly with anchor-based passage comments.",
+      title: "Đồng bộ kế hoạch 2 chiều kèm bình luận theo đoạn",
+      description: "Đồng bộ kế hoạch Markdown & HTML kèm bình luận neo chính xác vào từng đoạn trích.",
       column: "review",
       priority: "high",
       assignee: "claude",
       link: "https://github.com/Rishang/agent-kanban/pull/42",
       labels: ["feature", "mcp"],
       checklist: [
-        "Implement .agent-kanban/plans exporter",
-        "Support anchor quote/section comments",
-        "Add unit tests for traversal & staleness",
+        "Triển khai bộ xuất .agent-kanban/plans",
+        "Hỗ trợ bình luận neo quote/section",
+        "Viết test chống path traversal & kiểm tra phiên bản cũ",
       ],
     });
     main.updateTask(me, "ui", {
       id: t8.id,
       checklist: [
-        { text: "Implement .agent-kanban/plans exporter", done: true },
-        { text: "Support anchor quote/section comments", done: true },
-        { text: "Add unit tests for traversal & staleness", done: true },
+        { text: "Triển khai bộ xuất .agent-kanban/plans", done: true },
+        { text: "Hỗ trợ bình luận neo quote/section", done: true },
+        { text: "Viết test chống path traversal & kiểm tra phiên bản cũ", done: true },
       ],
     });
     main.setPlan("claude", "mcp", {
@@ -268,43 +280,43 @@ flowchart LR
     });
     main.addComment(me, "ui", {
       id: t8.id,
-      text: "Great diagram — let's double check symlink cleanup on Windows too.",
+      text: "Sơ đồ rất rõ — kiểm tra thêm trường hợp dọn symlink trên Windows nhé.",
       anchor: {
-        quote: "Reject path traversal and symlinks outside the repository root.",
-        section: "Guardrails",
+        quote: "Chặn đường dẫn vượt thư mục gốc (path traversal) và symlink trỏ ra ngoài dự án.",
+        section: "Nguyên tắc an toàn",
         planVersion: 1,
       },
     });
 
-    // AK-9 (Done)
+    // AK-9 (Hoàn thành)
     const t9 = main.createTask("codex", "mcp", {
-      title: "Offline Markdown, Mermaid & Highlight.js bundle",
-      description: "Bundle marked, DOMPurify, Mermaid, and highlight.js locally with zero CDN requests.",
+      title: "Đóng gói offline Markdown, Mermaid & Highlight.js",
+      description: "Bundle sẵn marked, DOMPurify, Mermaid và highlight.js cục bộ, không gọi CDN ngoài.",
       column: "done",
       priority: "medium",
       assignee: "codex",
       labels: ["ui", "perf"],
-      checklist: ["Bundle mermaid offline", "Sanitize HTML output with DOMPurify"],
+      checklist: ["Bundle mermaid offline", "Làm sạch HTML bằng DOMPurify"],
     });
     main.updateTask(me, "ui", {
       id: t9.id,
       checklist: [
         { text: "Bundle mermaid offline", done: true },
-        { text: "Sanitize HTML output with DOMPurify", done: true },
+        { text: "Làm sạch HTML bằng DOMPurify", done: true },
       ],
     });
     main.setPlan("codex", "mcp", {
       id: t9.id,
-      body: "# Offline Assets\n\nAll Markdown & Mermaid rendering dependencies are bundled locally in Vite.",
+      body: "# Tài nguyên Offline\n\nToàn bộ thư viện render Markdown & Mermaid đã được bundle sẵn trong Vite.",
       status: "awaiting",
     });
     main.setPlan(me, "ui", { id: t9.id, status: "approved", version: 1 });
     main.setPlan("codex", "mcp", { id: t9.id, status: "implemented" });
 
-    // AK-10 (Done)
+    // AK-10 (Hoàn thành)
     main.createTask(me, "ui", {
-      title: "Single-binary Bun compile with embedded dist assets",
-      description: "Compile CLI, backend server, MCP endpoint, and built SolidJS SPA into `bin/agent-kanban.exe`.",
+      title: "Đóng gói file thực thi đơn Bun nhúng sẵn frontend",
+      description: "Biên dịch CLI, backend HTTP/SSE, MCP server và giao diện SolidJS vào một file `bin/agent-kanban.exe`.",
       column: "done",
       priority: "high",
       assignee: "claude",
@@ -312,8 +324,9 @@ flowchart LR
     });
   }
 
-  // Second project (atlas-api) for multi-project switching & Ctrl+K search
+  // Dự án thứ 2 (atlas-api) để test chuyển dự án và Ctrl+K tìm kiếm chéo
   const side = db.project(sideProj.id);
+  side.saveColumns(me, VI_COLUMNS);
   const stSide = side.board().settings;
   side.saveSettings(me, {
     ...stSide,
@@ -323,28 +336,28 @@ flowchart LR
 
   if (side.counts().total === 0) {
     side.createTask(me, "ui", {
-      title: "Implement JWT key rotation endpoint",
+      title: "Xây dựng API xoay vòng khóa JWT tự động",
       column: "todo",
       priority: "high",
       assignee: "codex",
       labels: ["feature"],
     });
     side.createTask("claude", "mcp", {
-      title: "Optimize Postgres connection pool warm-up",
+      title: "Tối ưu thời gian khởi tạo pool kết nối Postgres",
       column: "doing",
       priority: "urgent",
       assignee: "claude",
       labels: ["chore"],
     });
     side.createTask(me, "ui", {
-      title: "Document OpenAPI webhook payload schemas",
+      title: "Viết tài liệu OpenAPI cho payload webhook",
       column: "review",
       priority: "medium",
       assignee: "gemini",
       labels: ["docs"],
     });
     side.createTask(me, "ui", {
-      title: "Configure automated staging smoke checks",
+      title: "Thiết lập kiểm thử tự động trên môi trường staging",
       column: "done",
       priority: "low",
       labels: ["chore"],

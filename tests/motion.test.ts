@@ -123,7 +123,7 @@ describe("GSAP motion state & board diffing", () => {
       )
     ).toEqual({
       taskId: "KB-1",
-      label: "codex ✓ done",
+      label: "codex ✓ xong",
       actor: "codex",
       color: "#10a37f",
       kind: "done",
@@ -141,7 +141,7 @@ describe("GSAP motion state & board diffing", () => {
       )
     ).toEqual({
       taskId: "KB-2",
-      label: "alice + created",
+      label: "alice + mới",
       actor: "alice",
       color: "#c678dd",
       kind: "create",
@@ -210,7 +210,7 @@ describe("GSAP motion state & board diffing", () => {
         COLS,
         MEMBERS
       )?.label
-    ).toBe("codex 💬 commented");
+    ).toBe("codex 💬 đã bình luận");
 
     const tPlan = makeTask({ id: "KB-6", planVersion: 3 });
     const dPlan = diffBoardTasks([makeTask({ id: "KB-6", planVersion: 2 })], [tPlan]);
@@ -222,7 +222,7 @@ describe("GSAP motion state & board diffing", () => {
         COLS,
         MEMBERS
       )?.label
-    ).toBe("claude 📄 plan v3");
+    ).toBe("claude 📄 kế hoạch v3");
   });
 
   test("shouldAnimateBoardUpdate respects project boundary, toggle, reduced motion, and bulk limit", () => {

@@ -3,6 +3,7 @@ import type { Anchor, Comment, Task } from "../../shared/types";
 import { boardState, openTask, projId, saveAndReload, selectedPlanId, setSelectedPlanId } from "../state/board";
 import { CommentBubble } from "./CommentBubble";
 import { MarkdownView } from "./MarkdownView";
+import { planStatusLabel } from "../lib/vi";
 
 const PLAN_COLOR: Record<string, string> = {
   draft: "var(--muted)",
@@ -122,9 +123,9 @@ export function PlansViewer() {
   return (
     <div class="plans-wrap">
       <aside class="plans-list">
-        <h3>Plans ({plans().length})</h3>
+        <h3>Kế hoạch ({plans().length})</h3>
         <div class="plist">
-          <Show when={plans().length > 0} fallback={<div class="pempty">No plans yet</div>}>
+          <Show when={plans().length > 0} fallback={<div class="pempty">Chưa có kế hoạch nào</div>}>
             <For each={plans()}>
               {(t) => (
                 <div
@@ -140,7 +141,7 @@ export function PlansViewer() {
                         class="plan-badge"
                         style={{ "--plc": PLAN_COLOR[t.planStatus ?? ""] ?? "var(--muted)" }}
                       >
-                        v{t.planVersion ?? 1} {t.planStatus}
+                        v{t.planVersion ?? 1} · {planStatusLabel(t.planStatus ?? "")}
                       </span>
                     </small>
                   </div>
@@ -156,7 +157,7 @@ export function PlansViewer() {
           when={current()}
           fallback={
             <div class="pempty">
-              Select a plan, or ask a coding agent to attach one with <code>set_plan</code>.
+              Chọn một kế hoạch, hoặc yêu cầu AI agent đính kèm kế hoạch bằng công cụ <code>set_plan</code>.
             </div>
           }
         >
@@ -169,7 +170,7 @@ export function PlansViewer() {
                     class="plan-badge"
                     style={{ "--plc": PLAN_COLOR[t().planStatus ?? ""] ?? "var(--muted)" }}
                   >
-                    v{t().planVersion ?? 1} · {t().planStatus}
+                    v{t().planVersion ?? 1} · {planStatusLabel(t().planStatus ?? "")}
                   </span>
                   <Show when={t().planPath}>
                     {(p) => (
@@ -183,7 +184,7 @@ export function PlansViewer() {
                 <div class="spacer" />
 
                 <button type="button" class="ctl" onClick={() => openTask(t().id)}>
-                  Open task
+                  Mở công việc
                 </button>
 
                 <Show when={t().planFormat !== "html"}>
@@ -192,7 +193,7 @@ export function PlansViewer() {
                     class="ctl"
                     onClick={() => setEditing((v) => !v)}
                   >
-                    {editing() ? "Cancel edit" : "Edit"}
+                    {editing() ? "Hủy sửa" : "Chỉnh sửa"}
                   </button>
                 </Show>
 
@@ -204,13 +205,13 @@ export function PlansViewer() {
                     target="_blank"
                     rel="noopener noreferrer"
                   >
-                    Open tab ↗
+                    Mở tab mới ↗
                   </a>
                 </Show>
 
                 <Show when={t().planStatus !== "approved"}>
                   <button type="button" class="btn" onClick={() => void approvePlan()}>
-                    Approve plan
+                    Duyệt kế hoạch
                   </button>
                 </Show>
               </div>
@@ -229,10 +230,10 @@ export function PlansViewer() {
                         />
                         <div style={{ display: "flex", gap: "8px", "margin-top": "10px" }}>
                           <button type="button" class="btn" onClick={() => void savePlanEdit()}>
-                            Save new version
+                            Lưu phiên bản mới
                           </button>
                           <button type="button" class="ctl" onClick={() => setEditing(false)}>
-                            Cancel
+                            Hủy
                           </button>
                         </div>
                       </div>
@@ -243,7 +244,7 @@ export function PlansViewer() {
                       fallback={
                         <div ref={bodyEl} onMouseUp={captureSelection}>
                           <p style={{ color: "var(--muted)", "font-size": "12px", "margin-top": "0" }}>
-                            Tip: select any passage in the plan to attach a review comment.
+                            Mẹo: bôi đen một đoạn văn bản trong kế hoạch để gắn bình luận góp ý theo ngữ cảnh.
                           </p>
                           <MarkdownView class="pv" text={t().plan ?? ""} />
                         </div>
@@ -251,7 +252,7 @@ export function PlansViewer() {
                     >
                       <iframe
                         class="plan-frame"
-                        title={`Plan ${t().id}`}
+                        title={`Kế hoạch ${t().id}`}
                         sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox allow-modals"
                         src={`/api/p/${encodeURIComponent(projId())}/plan/${encodeURIComponent(t().id)}?v=${t().planVersion ?? 0}`}
                       />
@@ -260,28 +261,28 @@ export function PlansViewer() {
                 </div>
 
                 <aside class="plans-comments">
-                  <h4>Passage Comments ({threads().length})</h4>
+                  <h4>Bình luận theo đoạn ({threads().length})</h4>
 
                   <Show when={pendingAnchor()}>
                     {(a) => (
                       <div class="bubble" style={{ "margin-bottom": "14px", border: "1px solid var(--accent)" }}>
-                        <small style={{ color: "var(--muted)" }}>Selected quote:</small>
+                        <small style={{ color: "var(--muted)" }}>Đoạn trích đã chọn:</small>
                         <blockquote style={{ margin: "4px 0 8px", "font-size": "12.5px" }}>
                           “{a().quote}”
                         </blockquote>
                         <textarea
                           class="inp"
                           rows={3}
-                          placeholder="Review feedback..."
+                          placeholder="Nội dung góp ý..."
                           value={passageNote()}
                           onInput={(e) => setPassageNote(e.currentTarget.value)}
                         />
                         <div style={{ display: "flex", gap: "6px", "margin-top": "6px" }}>
                           <button type="button" class="btn" onClick={() => void submitPassageComment()}>
-                            Post
+                            Đăng
                           </button>
                           <button type="button" class="ctl" onClick={() => setPendingAnchor(null)}>
-                            Cancel
+                            Hủy
                           </button>
                         </div>
                       </div>

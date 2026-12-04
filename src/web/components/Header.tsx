@@ -42,7 +42,7 @@ export function Header() {
   }
 
   async function addNewTask() {
-    const title = prompt("Task title:");
+    const title = prompt("Tiêu đề công việc:");
     if (!title?.trim()) return;
     await saveAndReload("create_task", { title: title.trim() });
     const latest = [...boardState.tasks].sort((a, b) => b.created - a.created)[0];
@@ -72,7 +72,7 @@ export function Header() {
 
       <span class="sync" title={boardState.db || "kanban.db"}>
         <span class={`dot ${online() === false ? "off" : ""}`} />
-        <span id="dbName">{online() === false ? "Offline" : "SQLite"}</span>
+        <span id="dbName">{online() === false ? "Ngoại tuyến" : "SQLite"}</span>
       </span>
 
       <span style={{ color: "var(--muted)", "font-size": "12px" }}>{savedLabel()}</span>
@@ -83,14 +83,14 @@ export function Header() {
           class={viewMode() === "board" ? "on" : ""}
           onClick={() => showBoard()}
         >
-          Board
+          Bảng
         </button>
         <button
           type="button"
           class={viewMode() === "plans" ? "on" : ""}
           onClick={() => openPlan(null)}
         >
-          Plans
+          Kế hoạch
         </button>
       </div>
 
@@ -98,19 +98,19 @@ export function Header() {
 
       <input
         class="search"
-        placeholder="Filter board..."
+        placeholder="Lọc trên bảng..."
         value={filterText()}
         onInput={(e) => setFilterText(e.currentTarget.value)}
       />
 
       <select
         class="ctl"
-        aria-label="Filter by assignee"
+        aria-label="Lọc theo người phụ trách"
         value={filterWho()}
         onChange={(e) => setFilterWho(e.currentTarget.value)}
       >
-        <option value="">All assignees</option>
-        <option value="__none">Unassigned</option>
+        <option value="">Tất cả phụ trách</option>
+        <option value="__none">Chưa giao</option>
         <For each={boardState.members}>
           {(m) => <option value={m.name}>{m.name}</option>}
         </For>
@@ -118,26 +118,26 @@ export function Header() {
 
       <select
         class="ctl"
-        aria-label="Sort order"
+        aria-label="Thứ tự sắp xếp"
         value={sortMode()}
         onChange={(e) => setSortMode(e.currentTarget.value)}
       >
-        <option value="updated">Sort: Updated</option>
-        <option value="manual">Sort: Manual</option>
-        <option value="priority">Sort: Priority</option>
-        <option value="created">Sort: Created</option>
+        <option value="updated">Sắp xếp: Cập nhật</option>
+        <option value="manual">Sắp xếp: Thủ công</option>
+        <option value="priority">Sắp xếp: Ưu tiên</option>
+        <option value="created">Sắp xếp: Mới tạo</option>
       </select>
 
-      <button class="ctl" type="button" onClick={() => openPalette()} title="Global search (/)">
+      <button class="ctl" type="button" onClick={() => openPalette()} title="Tìm kiếm toàn cục (/)">
         🔎 <span class="kbd">/</span>
       </button>
 
-      <button class="ctl" type="button" onClick={() => openSettings()} title="Settings">
-        ⚙ Settings
+      <button class="ctl" type="button" onClick={() => openSettings()} title="Cài đặt">
+        ⚙ Cài đặt
       </button>
 
       <button class="btn" type="button" onClick={() => void addNewTask()}>
-        + New task
+        + Thêm việc
       </button>
     </header>
   );

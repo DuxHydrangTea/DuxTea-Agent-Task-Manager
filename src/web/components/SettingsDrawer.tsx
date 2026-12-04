@@ -4,6 +4,7 @@ import type { Board, Column, Label, Member, Settings } from "../../shared/types"
 import { boardState, loadBoard, loadProjects, projId, saveAndReload, showToast } from "../state/board";
 import { motionEnabled, setMotionEnabled } from "../state/motion";
 import { accentColor, setAccent, setTheme, themeMode } from "../state/theme";
+import { accentLabel, permLabel, roleLabel, themeLabel } from "../lib/vi";
 
 const [settingsOpen, setSettingsOpen] = createSignal(false);
 
@@ -20,12 +21,12 @@ export { settingsOpen };
 type SectionId = "general" | "columns" | "labels" | "members" | "appearance" | "data";
 
 const SECTIONS: ReadonlyArray<{ id: SectionId; label: string }> = [
-  { id: "general", label: "General" },
-  { id: "columns", label: "Columns" },
-  { id: "labels", label: "Labels" },
-  { id: "members", label: "Members & Agents" },
-  { id: "appearance", label: "Appearance" },
-  { id: "data", label: "Data" },
+  { id: "general", label: "Chung" },
+  { id: "columns", label: "Cột" },
+  { id: "labels", label: "Nhãn" },
+  { id: "members", label: "Thành viên & Agent" },
+  { id: "appearance", label: "Giao diện" },
+  { id: "data", label: "Dữ liệu" },
 ];
 
 const GLYPH_KEYS = ["user", "bot", "claude", "codex", "pi", "opencode", "gemini", "cursor", "copilot"];
@@ -120,14 +121,18 @@ export function SettingsDrawer() {
       await saveAndReload("import", parsed);
       await loadBoard();
     } catch (err) {
-      showToast((err as Error).message || "Invalid JSON import");
+      showToast((err as Error).message || "Tệp JSON nhập vào không hợp lệ");
     } finally {
       input.value = "";
     }
   }
 
   async function clearAllTasks() {
-    if (!confirm(`Delete ALL tasks in "${boardState.settings.board}"? This cannot be undone.`)) {
+    if (
+      !confirm(
+        `Xóa TOÀN BỘ công việc trong "${boardState.settings.board}"? Thao tác này không thể hoàn tác.`
+      )
+    ) {
       return;
     }
     await saveAndReload("delete_all_tasks", {});
@@ -136,9 +141,9 @@ export function SettingsDrawer() {
   return (
     <>
       <div class={`scrim ${settingsOpen() ? "show" : ""}`} onClick={() => closeSettings()} />
-      <aside class={`drawer ${settingsOpen() ? "open" : ""}`} aria-label="Settings">
+      <aside class={`drawer ${settingsOpen() ? "open" : ""}`} aria-label="Cài đặt">
         <div class="d-top">
-          <span>Settings · {boardState.settings.board || projId()}</span>
+          <span>Cài đặt · {boardState.settings.board || projId()}</span>
           <div class="spacer" />
           <button class="icon-btn" type="button" onClick={() => closeSettings()}>
             ✕
@@ -163,11 +168,11 @@ export function SettingsDrawer() {
           <div class="s-main">
             <Show when={section() === "general"}>
               <div class="s-sec">
-                <h3>General</h3>
-                <p>Board name, task ID prefix, storage modes, and archive policy.</p>
+                <h3>Cài đặt chung</h3>
+                <p>Tên bảng, tiền tố mã công việc, chế độ lưu tệp và quy tắc tự lưu trữ.</p>
 
                 <div class="field">
-                  <span>Board name</span>
+                  <span>Tên bảng</span>
                   <input
                     class="inp"
                     value={stDraft().board}
@@ -177,7 +182,7 @@ export function SettingsDrawer() {
 
                 <div class="field">
                   <span>
-                    Task prefix <small>Used for new IDs (e.g. KB-12)</small>
+                    Tiền tố mã <small>Dùng khi tạo mã công việc mới (vd: KB-12)</small>
                   </span>
                   <input
                     class="inp"
@@ -187,7 +192,7 @@ export function SettingsDrawer() {
                 </div>
 
                 <div class="field">
-                  <span>Default column</span>
+                  <span>Cột mặc định</span>
                   <select
                     class="inp"
                     value={stDraft().defaultCol}
@@ -202,7 +207,7 @@ export function SettingsDrawer() {
                 </div>
 
                 <div class="field">
-                  <span>Default assignee</span>
+                  <span>Phụ trách mặc định</span>
                   <select
                     class="inp"
                     value={stDraft().defaultAssignee}
@@ -210,7 +215,7 @@ export function SettingsDrawer() {
                       setStDraft({ ...stDraft(), defaultAssignee: e.currentTarget.value })
                     }
                   >
-                    <option value="">Unassigned</option>
+                    <option value="">Chưa giao</option>
                     <For each={boardState.members}>
                       {(m) => <option value={m.name}>{m.name}</option>}
                     </For>
@@ -219,7 +224,7 @@ export function SettingsDrawer() {
 
                 <div class="field">
                   <span>
-                    Auto-archive days <small>0 = never hide finished tasks</small>
+                    Tự lưu trữ sau (ngày) <small>0 = không bao giờ ẩn thẻ đã xong</small>
                   </span>
                   <input
                     class="inp"
@@ -236,7 +241,7 @@ export function SettingsDrawer() {
                 </div>
 
                 <div class="field">
-                  <span>Plan storage</span>
+                  <span>Lưu kế hoạch</span>
                   <select
                     class="inp"
                     value={stDraft().planStorage ?? ""}
@@ -244,13 +249,13 @@ export function SettingsDrawer() {
                       setStDraft({ ...stDraft(), planStorage: e.currentTarget.value })
                     }
                   >
-                    <option value="">Database only</option>
-                    <option value="files">Two-way files (.agent-kanban/plans/)</option>
+                    <option value="">Chỉ lưu trong cơ sở dữ liệu</option>
+                    <option value="files">Đồng bộ 2 chiều (.agent-kanban/plans/)</option>
                   </select>
                 </div>
 
                 <div class="field">
-                  <span>Ticket export</span>
+                  <span>Xuất ticket YAML</span>
                   <select
                     class="inp"
                     value={stDraft().ticketStorage ?? ""}
@@ -258,14 +263,14 @@ export function SettingsDrawer() {
                       setStDraft({ ...stDraft(), ticketStorage: e.currentTarget.value })
                     }
                   >
-                    <option value="">Database only</option>
-                    <option value="files">YAML export (.agent-kanban/tasks/)</option>
+                    <option value="">Chỉ lưu trong cơ sở dữ liệu</option>
+                    <option value="files">Xuất tệp YAML (.agent-kanban/tasks/)</option>
                   </select>
                 </div>
 
                 <div style={{ "margin-top": "16px" }}>
                   <button type="button" class="btn" onClick={() => void saveGeneral()}>
-                    Save settings
+                    Lưu cài đặt
                   </button>
                 </div>
               </div>
@@ -273,8 +278,8 @@ export function SettingsDrawer() {
 
             <Show when={section() === "columns"}>
               <div class="s-sec">
-                <h3>Columns</h3>
-                <p>Configure column order, colors, WIP limits, and roles (done / closed).</p>
+                <h3>Quản lý cột</h3>
+                <p>Cấu hình thứ tự, màu sắc, giới hạn WIP và vai trò cột (hoàn thành / đóng).</p>
 
                 <div class="list">
                   <For each={colsDraft()}>
@@ -302,7 +307,7 @@ export function SettingsDrawer() {
                           class="inp num"
                           type="number"
                           min="0"
-                          title="WIP limit (0 = unlimited)"
+                          title="Giới hạn WIP (0 = không giới hạn)"
                           value={col.wip ?? 0}
                           onInput={(e) => {
                             const next = [...colsDraft()];
@@ -319,9 +324,9 @@ export function SettingsDrawer() {
                             setColsDraft(next);
                           }}
                         >
-                          <option value="">normal</option>
-                          <option value="done">done</option>
-                          <option value="closed">closed</option>
+                          <option value="">{roleLabel("")}</option>
+                          <option value="done">{roleLabel("done")}</option>
+                          <option value="closed">{roleLabel("closed")}</option>
                         </select>
                         <button
                           type="button"
@@ -362,15 +367,15 @@ export function SettingsDrawer() {
                 <div style={{ display: "flex", gap: "8px", "margin-top": "12px" }}>
                   <input
                     class="inp"
-                    placeholder="New column name"
+                    placeholder="Tên cột mới"
                     value={newColName()}
                     onInput={(e) => setNewColName(e.currentTarget.value)}
                   />
                   <button type="button" class="ctl" onClick={addColumn}>
-                    + Add
+                    + Thêm
                   </button>
                   <button type="button" class="btn" onClick={() => void saveCols()}>
-                    Save columns
+                    Lưu cột
                   </button>
                 </div>
               </div>
@@ -378,8 +383,8 @@ export function SettingsDrawer() {
 
             <Show when={section() === "labels"}>
               <div class="s-sec">
-                <h3>Labels</h3>
-                <p>Manage project labels and colors.</p>
+                <h3>Nhãn phân loại</h3>
+                <p>Quản lý nhãn và màu sắc trong dự án.</p>
 
                 <div class="list">
                   <For each={labelsDraft()}>
@@ -403,7 +408,7 @@ export function SettingsDrawer() {
                             setLabelsDraft(next);
                           }}
                         />
-                        <small style={{ color: "var(--muted)" }}>{lbl.tasks} tasks</small>
+                        <small style={{ color: "var(--muted)" }}>{lbl.tasks} thẻ</small>
                         <button
                           type="button"
                           class="icon-btn danger"
@@ -421,15 +426,15 @@ export function SettingsDrawer() {
                 <div style={{ display: "flex", gap: "8px", "margin-top": "12px" }}>
                   <input
                     class="inp"
-                    placeholder="New label name"
+                    placeholder="Tên nhãn mới"
                     value={newLabelName()}
                     onInput={(e) => setNewLabelName(e.currentTarget.value)}
                   />
                   <button type="button" class="ctl" onClick={addLabelRow}>
-                    + Add
+                    + Thêm
                   </button>
                   <button type="button" class="btn" onClick={() => void saveLabelsList()}>
-                    Save labels
+                    Lưu nhãn
                   </button>
                 </div>
               </div>
@@ -437,8 +442,8 @@ export function SettingsDrawer() {
 
             <Show when={section() === "members"}>
               <div class="s-sec">
-                <h3>Members & Agent Permissions</h3>
-                <p>Control human/agent members and what MCP agents can do in this project.</p>
+                <h3>Thành viên & Quyền của Agent</h3>
+                <p>Quản lý thành viên con người/agent và quyền hạn của AI agent qua MCP trong dự án.</p>
 
                 <div class="list" style={{ "margin-bottom": "14px" }}>
                   <For each={membersDraft()}>
@@ -471,7 +476,7 @@ export function SettingsDrawer() {
                             setMembersDraft(next);
                           }}
                         >
-                          <option value="">auto icon</option>
+                          <option value="">biểu tượng tự động</option>
                           <For each={GLYPH_KEYS}>{(g) => <option value={g}>{g}</option>}</For>
                         </select>
                         <label style={{ display: "flex", gap: "4px", "align-items": "center" }}>
@@ -503,7 +508,7 @@ export function SettingsDrawer() {
                 <div style={{ display: "flex", gap: "8px", "margin-bottom": "24px", "align-items": "center" }}>
                   <input
                     class="inp"
-                    placeholder="Member name (lowercase)"
+                    placeholder="Tên thành viên (chữ thường)"
                     value={newMemberName()}
                     onInput={(e) => setNewMemberName(e.currentTarget.value)}
                   />
@@ -516,18 +521,18 @@ export function SettingsDrawer() {
                     <span>Agent</span>
                   </label>
                   <button type="button" class="ctl" onClick={addMemberRow}>
-                    + Add
+                    + Thêm
                   </button>
                   <button type="button" class="btn" onClick={() => void saveMembersList()}>
-                    Save members
+                    Lưu thành viên
                   </button>
                 </div>
 
-                <h4>Agent Permissions</h4>
+                <h4>Quyền của Agent</h4>
                 <For each={Object.entries(PERM_NAMES)}>
                   {([key, label]) => (
                     <div class="field">
-                      <span>{label}</span>
+                      <span>{permLabel(key, label)}</span>
                       <input
                         type="checkbox"
                         class="toggle"
@@ -545,7 +550,7 @@ export function SettingsDrawer() {
 
                 <div style={{ "margin-top": "14px" }}>
                   <button type="button" class="btn" onClick={() => void saveGeneral()}>
-                    Save permissions
+                    Lưu phân quyền
                   </button>
                 </div>
               </div>
@@ -553,11 +558,11 @@ export function SettingsDrawer() {
 
             <Show when={section() === "appearance"}>
               <div class="s-sec">
-                <h3>Appearance</h3>
-                <p>Saved in your browser (localStorage).</p>
+                <h3>Giao diện</h3>
+                <p>Tùy chọn được lưu trên trình duyệt của bạn (localStorage).</p>
 
                 <div class="field">
-                  <span>Theme</span>
+                  <span>Chủ đề</span>
                   <div class="seg">
                     <For each={["system", "light", "dark"] as const}>
                       {(mode) => (
@@ -566,7 +571,7 @@ export function SettingsDrawer() {
                           class={themeMode() === mode ? "on" : ""}
                           onClick={() => setTheme(mode)}
                         >
-                          {mode}
+                          {themeLabel(mode)}
                         </button>
                       )}
                     </For>
@@ -574,14 +579,14 @@ export function SettingsDrawer() {
                 </div>
 
                 <div class="field">
-                  <span>Accent color</span>
+                  <span>Màu nhấn</span>
                   <div class="swatches">
                     <For each={ACCENTS}>
                       {([name, hex]) => (
                         <button
                           type="button"
                           class={`sw ${accentColor() === hex ? "on" : ""}`}
-                          title={name}
+                          title={accentLabel(name)}
                           style={{ background: hex }}
                           onClick={() => setAccent(hex)}
                         />
@@ -591,7 +596,7 @@ export function SettingsDrawer() {
                 </div>
 
                 <div class="field">
-                  <span>Live animations</span>
+                  <span>Hiệu ứng chuyển động</span>
                   <input
                     type="checkbox"
                     class="toggle"
@@ -604,29 +609,29 @@ export function SettingsDrawer() {
 
             <Show when={section() === "data"}>
               <div class="s-sec">
-                <h3>Data</h3>
-                <p>Export, import, or reset tasks for this project.</p>
+                <h3>Dữ liệu</h3>
+                <p>Xuất, nhập hoặc đặt lại toàn bộ công việc cho dự án này.</p>
 
                 <div class="field">
-                  <span>Export JSON</span>
+                  <span>Xuất JSON</span>
                   <a
                     class="ctl"
                     style={{ "text-decoration": "none", display: "inline-block" }}
                     href={`/api/p/${encodeURIComponent(projId())}/export`}
                   >
-                    Download board JSON
+                    Tải xuống JSON bảng
                   </a>
                 </div>
 
                 <div class="field">
-                  <span>Import JSON</span>
+                  <span>Nhập JSON</span>
                   <input type="file" accept=".json,application/json" onChange={(e) => void handleImportFile(e)} />
                 </div>
 
                 <div class="field">
-                  <span class="danger">Delete all tasks</span>
+                  <span class="danger">Xóa toàn bộ công việc</span>
                   <button type="button" class="ctl danger" onClick={() => void clearAllTasks()}>
-                    Delete all tasks
+                    Xóa toàn bộ công việc
                   </button>
                 </div>
               </div>

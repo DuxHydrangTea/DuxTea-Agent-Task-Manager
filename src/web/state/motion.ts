@@ -215,7 +215,7 @@ export function formatTaskPulse(
     if (col?.role === ROLE_DONE) {
       return {
         taskId: task.id,
-        label: `${actor} ✓ done`,
+        label: `${actor} ✓ xong`,
         actor,
         color,
         kind: "done",
@@ -233,7 +233,7 @@ export function formatTaskPulse(
   if (diff.created.has(task.id)) {
     return {
       taskId: task.id,
-      label: `${actor} + created`,
+      label: `${actor} + mới`,
       actor,
       color,
       kind: "create",
@@ -244,7 +244,7 @@ export function formatTaskPulse(
   if (handoff) {
     return {
       taskId: task.id,
-      label: `${handoff.from || "unassigned"} → ${handoff.to || "unassigned"}`,
+      label: `${handoff.from || "chưa giao"} → ${handoff.to || "chưa giao"}`,
       actor,
       color,
       kind: "handoff",
@@ -265,7 +265,7 @@ export function formatTaskPulse(
   if (progress === "comment") {
     return {
       taskId: task.id,
-      label: `${actor} 💬 commented`,
+      label: `${actor} 💬 đã bình luận`,
       actor,
       color,
       kind: "progress",
@@ -274,7 +274,7 @@ export function formatTaskPulse(
   if (progress === "plan") {
     return {
       taskId: task.id,
-      label: `${actor} 📄 plan v${task.planVersion ?? 1}`,
+      label: `${actor} 📄 kế hoạch v${task.planVersion ?? 1}`,
       actor,
       color,
       kind: "progress",

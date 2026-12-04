@@ -3,6 +3,7 @@ import { boardState, memberByName, openTask, projId } from "../state/board";
 import { animateFeedItem, isActorLive } from "../state/motion";
 import { sideOpen } from "../state/sse";
 import { Avatar } from "./Icon";
+import { actionLabel, viaLabel } from "../lib/vi";
 
 export function ActivitySide() {
   const [tab, setTab] = createSignal<"activity" | "mcp">("activity");
@@ -19,10 +20,10 @@ export function ActivitySide() {
 
   function ago(t: number): string {
     const s = Math.max(0, (now() - t) / 1000);
-    if (s < 60) return "just now";
-    if (s < 3600) return `${Math.floor(s / 60)}m ago`;
-    if (s < 86_400) return `${Math.floor(s / 3600)}h ago`;
-    return `${Math.floor(s / 86_400)}d ago`;
+    if (s < 60) return "vừa xong";
+    if (s < 3600) return `${Math.floor(s / 60)} phút trước`;
+    if (s < 86_400) return `${Math.floor(s / 3600)} giờ trước`;
+    return `${Math.floor(s / 86_400)} ngày trước`;
   }
 
   const agents = createMemo(() => boardState.members.filter((m) => m.agent));
@@ -33,14 +34,14 @@ export function ActivitySide() {
 
   return (
     <Show when={sideOpen()}>
-      <aside class="side" aria-label="Activity and MCP">
+      <aside class="side" aria-label="Hoạt động và MCP">
         <div class="tabs">
           <button
             type="button"
             class={tab() === "activity" ? "on" : ""}
             onClick={() => setTab("activity")}
           >
-            Activity
+            Hoạt động
           </button>
           <button
             type="button"
@@ -56,13 +57,13 @@ export function ActivitySide() {
             when={tab() === "activity"}
             fallback={
               <div class="mcp">
-                <h4>Endpoint</h4>
+                <h4>Điểm kết nối (Endpoint)</h4>
                 <div class="tool">{mcpUrl()}</div>
 
-                <h4 style={{ "margin-top": "18px" }}>Agents</h4>
+                <h4 style={{ "margin-top": "18px" }}>Các Agent</h4>
                 <Show
                   when={agents().length > 0}
-                  fallback={<p style={{ color: "var(--muted)" }}>No agents yet.</p>}
+                  fallback={<p style={{ color: "var(--muted)" }}>Chưa có agent nào.</p>}
                 >
                   <For each={agents()}>
                     {(m) => (
@@ -77,14 +78,14 @@ export function ActivitySide() {
                           <div style={{ "font-weight": "600" }}>{m.name}</div>
                           <small style={{ color: "var(--muted)" }}>
                             {isLive(m.name)
-                              ? `active ${ago(boardState.seen[m.name])}`
+                              ? `đang hoạt động (${ago(boardState.seen[m.name])})`
                               : boardState.seen[m.name]
-                                ? `last seen ${ago(boardState.seen[m.name])}`
-                                : "not seen yet"}
+                                ? `lần cuối ${ago(boardState.seen[m.name])}`
+                                : "chưa kết nối"}
                           </small>
                         </div>
                         <Show when={isLive(m.name)}>
-                          <span class="st" title="Connected within 5 minutes" />
+                          <span class="st" title="Đã kết nối trong 90 giây qua" />
                         </Show>
                       </div>
                     )}
@@ -98,7 +99,7 @@ export function ActivitySide() {
                 when={boardState.events.length > 0}
                 fallback={
                   <li style={{ color: "var(--muted)", "justify-content": "center" }}>
-                    No activity yet
+                    Chưa có hoạt động nào
                   </li>
                 }
               >
@@ -120,7 +121,7 @@ export function ActivitySide() {
                         <Avatar name={ev.who} member={memberByName(ev.who)} />
                         <div style={{ flex: 1, "min-width": 0 }}>
                           <div>
-                            <b>{ev.who}</b> {ev.action}{" "}
+                            <b>{ev.who}</b> {actionLabel(ev.action)}{" "}
                             <Show when={ev.taskId}>
                               <code>{ev.taskId}</code>{" "}
                             </Show>
@@ -129,7 +130,7 @@ export function ActivitySide() {
                             </Show>
                           </div>
                           <small>
-                            {ago(ev.t)} · via {ev.via}
+                            {ago(ev.t)} · qua {viaLabel(ev.via)}
                           </small>
                         </div>
                       </li>

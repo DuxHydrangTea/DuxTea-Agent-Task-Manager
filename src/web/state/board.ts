@@ -127,7 +127,7 @@ export async function postJson<T = unknown>(url: string, body?: unknown): Promis
 export async function apiOp<T = unknown>(op: string, body?: unknown): Promise<T> {
   const pid = projId();
   const data = await postJson<T>(`/api/p/${encodeURIComponent(pid)}/${op}`, body);
-  setSavedLabel(`Saved · ${new Date().toLocaleTimeString()}`);
+  setSavedLabel(`Đã lưu · ${new Date().toLocaleTimeString()}`);
   setLiveSaved(true);
   setTimeout(() => setLiveSaved(false), 1200);
   return data;
@@ -153,7 +153,7 @@ export async function loadBoard() {
   const data = (await res.json()) as Board & { error?: string };
   if (my < appliedSeq) return;
   if (!res.ok) {
-    showToast(data.error || "Project not found");
+    showToast(data.error || "Không tìm thấy dự án");
     const other = projects().find((p) => p.id !== pid);
     if (other) await switchProject(other.id);
     return;
@@ -241,10 +241,14 @@ export async function deleteProject(pid: string) {
   const p = projects().find((x) => x.id === pid);
   if (!p) return;
   if (projects().length <= 1) {
-    showToast("Can't delete the last project");
+    showToast("Không thể xóa dự án cuối cùng");
     return;
   }
-  if (prompt(`Type "${p.name}" to delete this project and all ${p.total} of its tasks`) !== p.name) {
+  if (
+    prompt(
+      `Nhập "${p.name}" để xác nhận xóa dự án này cùng toàn bộ ${p.total} công việc`
+    ) !== p.name
+  ) {
     return;
   }
   await postJson("/api/projects/remove", { id: pid });
@@ -326,7 +330,7 @@ export async function bootApp() {
         (id) => id && projects().some((p) => p.id === id)
       ) || projects()[0]?.id;
     if (!initial) {
-      showToast("No projects yet: add one from the folder icon");
+      showToast("Chưa có dự án nào: hãy tạo mới ở thanh Dự án bên trái");
       return;
     }
     setProjId(initial);
@@ -335,7 +339,7 @@ export async function bootApp() {
     routeFromHash();
   } catch (err) {
     setOnline(false);
-    showToast((err as Error).message || "Failed to connect to backend");
+    showToast((err as Error).message || "Không thể kết nối tới máy chủ");
   }
 }
 

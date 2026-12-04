@@ -33,14 +33,14 @@ export function CommentBubble(props: {
           <small>{new Date(props.comment.t).toLocaleString()}</small>
           <Show when={props.comment.resolved}>
             <span class="tag" style={{ "--lc": "var(--ok)", "margin-left": "6px" }}>
-              Resolved
+              Đã xử lý
             </span>
           </Show>
           <div class="spacer" />
           <button
             type="button"
             class="icon-btn"
-            title={props.comment.resolved ? "Reopen" : "Resolve"}
+            title={props.comment.resolved ? "Mở lại" : "Đánh dấu đã xử lý"}
             onClick={() =>
               void saveAndReload("resolve_comment", {
                 task: props.taskId,
@@ -49,19 +49,19 @@ export function CommentBubble(props: {
               })
             }
           >
-            {props.comment.resolved ? "Reopen" : "Resolve"}
+            {props.comment.resolved ? "Mở lại" : "Đã xong"}
           </button>
           <button
             type="button"
             class="icon-btn"
             onClick={() => setReplyOpen((v) => !v)}
           >
-            Reply
+            Trả lời
           </button>
           <button
             type="button"
             class="icon-btn danger"
-            title="Delete comment"
+            title="Xóa bình luận"
             onClick={() =>
               void saveAndReload("delete_comment", {
                 task: props.taskId,
@@ -129,7 +129,7 @@ export function CommentBubble(props: {
         <Show when={replyOpen()}>
           <div class="compose" style={{ "margin-top": "8px" }}>
             <textarea
-              placeholder="Write a reply..."
+              placeholder="Viết phản hồi..."
               value={replyText()}
               onInput={(e) => setReplyText(e.currentTarget.value)}
             />
@@ -137,10 +137,10 @@ export function CommentBubble(props: {
               <span />
               <div style={{ display: "flex", gap: "6px" }}>
                 <button type="button" class="ctl" onClick={() => setReplyOpen(false)}>
-                  Cancel
+                  Hủy
                 </button>
                 <button type="button" class="btn" onClick={() => void sendReply()}>
-                  Reply
+                  Gửi
                 </button>
               </div>
             </div>
