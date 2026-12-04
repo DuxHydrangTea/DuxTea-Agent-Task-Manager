@@ -137,4 +137,50 @@ describe("HTTP API, localOnly middleware & SSE", () => {
       expect(exported.events.length).toBe(0);
     });
   });
+
+  test("delivers SSE events with anti-buffering header when MCP start_task runs", async () => {
+    await withApi(async (app) => {
+      await app.request("http://127.0.0.1:7777/api/p/demo/create_task", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: "SSE MCP flight target" }),
+      });
+
+      const controller = new AbortController();
+      const sseRes = await app.request("http://127.0.0.1:7777/api/events", {
+        signal: controller.signal,
+      });
+      expect(sseRes.status).toBe(200);
+      expect(sseRes.headers.get("x-accel-buffering")).toBe("no");
+
+      const mcpRes = await app.request("http://127.0.0.1:7777/mcp?agent=codex&project=demo", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "start_task", arguments: { id: "KB-1", note: "Working now" } },
+        }),
+      });
+      expect(mcpRes.status).toBe(200);
+
+      const reader = sseRes.body!.getReader();
+      const decoder = new TextDecoder();
+      let combined = "";
+      for (let i = 0; i < 6; i++) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        combined += decoder.decode(chunk.value);
+        if (combined.includes('"taskId":"KB-1"') && combined.includes('"action":"moved"')) break;
+      }
+      controller.abort();
+      expect(combined).toContain('"taskId":"KB-1"');
+      expect(combined).toContain('"who":"codex"');
+      expect(combined).toContain('"via":"mcp"');
+    });
+  });
 });

@@ -189,6 +189,7 @@ async function serve(args: string[]): Promise<void> {
     server = Bun.serve({
       hostname,
       port,
+      idleTimeout: 0,
       fetch: (req) => (boundApp ? boundApp.fetch(req) : new Response("starting", { status: 503 })),
     });
   } catch {

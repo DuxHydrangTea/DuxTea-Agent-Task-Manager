@@ -285,4 +285,33 @@ describe("GSAP motion state & board diffing", () => {
     expect(isActorLive("claude", { claude: t0 }, t0 + 120_000)).toBe(false);
     expect(isActorLive("alice", {}, t0 + 1000)).toBe(false);
   });
+
+  test("recordRemoteEvent preserves move priority over trailing comment in same burst", () => {
+    const t0 = 1_700_000_000_000;
+    recordRemoteEvent(
+      {
+        project: "demo",
+        who: "codex",
+        via: "mcp",
+        action: "moved",
+        taskId: "KB-20",
+        t: t0,
+      },
+      t0
+    );
+    recordRemoteEvent(
+      {
+        project: "demo",
+        who: "codex",
+        via: "mcp",
+        action: "commented",
+        taskId: "KB-20",
+        t: t0 + 10,
+      },
+      t0 + 10
+    );
+
+    const got = consumeRemoteEvent("KB-20", t0 + 50);
+    expect(got?.action).toBe("moved");
+  });
 });

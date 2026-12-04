@@ -96,6 +96,23 @@ export function shouldAnimateBoardUpdate(opts: {
 
 const recentEventsByTask = new Map<string, { ev: SSEEventMeta; at: number }>();
 
+function actionRank(action: string): number {
+  const a = action.toLowerCase();
+  if (
+    a.includes("moved") ||
+    a.includes("created") ||
+    a.includes("finished") ||
+    a.includes("reopened") ||
+    a.includes("closed")
+  ) {
+    return 3;
+  }
+  if (a.includes("updated") || a.includes("assigned")) {
+    return 2;
+  }
+  return 1;
+}
+
 export function recordRemoteEvent(ev: SSEEventMeta, nowMs = Date.now()): void {
   for (const [id, entry] of recentEventsByTask.entries()) {
     if (nowMs - entry.at > REMOTE_EVENT_TTL_MS) {
@@ -103,7 +120,11 @@ export function recordRemoteEvent(ev: SSEEventMeta, nowMs = Date.now()): void {
     }
   }
   if (ev.taskId) {
-    recentEventsByTask.set(ev.taskId, { ev, at: nowMs });
+    const existing = recentEventsByTask.get(ev.taskId);
+    const sameBurst = existing && nowMs - existing.at < 2000;
+    if (!sameBurst || actionRank(ev.action) >= actionRank(existing.ev.action)) {
+      recentEventsByTask.set(ev.taskId, { ev, at: nowMs });
+    }
   }
   if (ev.who) {
     setActorPing((prev) => ({ ...prev, [ev.who]: Math.max(prev[ev.who] ?? 0, ev.t || nowMs) }));
@@ -282,19 +303,33 @@ export function emitTaskPulse(pulse: TaskPulse, durationMs = 2600): void {
   pulseTimers.set(pulse.taskId, timer);
 }
 
+export interface BoardFlipSnapshot {
+  flipState: Flip.FlipState;
+  rects: Map<string, DOMRect>;
+}
+
 let boardEl: HTMLElement | null = null;
 let boardCtx: gsap.Context | null = null;
-let pendingFrame = 0;
+let scheduledFlush = false;
+const activeFlights: Array<{ clone: HTMLElement; target: HTMLElement }> = [];
+
+function cleanupFlyingClones(): void {
+  while (activeFlights.length > 0) {
+    const { clone, target } = activeFlights.pop()!;
+    clone.remove();
+    if (target.isConnected) {
+      target.style.visibility = "";
+    }
+  }
+}
 
 export function registerBoardElement(el: HTMLElement | null): void {
   boardEl = el;
 }
 
 export function cleanupBoardMotion(): void {
-  if (pendingFrame && typeof cancelAnimationFrame === "function") {
-    cancelAnimationFrame(pendingFrame);
-    pendingFrame = 0;
-  }
+  scheduledFlush = false;
+  cleanupFlyingClones();
   boardCtx?.revert();
   boardCtx = null;
   for (const timer of pulseTimers.values()) {
@@ -304,17 +339,54 @@ export function cleanupBoardMotion(): void {
   setTaskPulses({});
 }
 
-export function captureBoardFlip(): Flip.FlipState | null {
+export function captureBoardFlip(): BoardFlipSnapshot | null {
   if (!boardEl || !boardEl.isConnected || !motionEnabled() || prefersReducedMotion()) {
     return null;
   }
-  const cards = boardEl.querySelectorAll(".card[data-flip-id]");
+  const cards = boardEl.querySelectorAll<HTMLElement>(".card[data-flip-id]");
   if (cards.length === 0) return null;
-  return Flip.getState(cards, { props: "borderColor" });
+  const rects = new Map<string, DOMRect>();
+  for (const card of cards) {
+    const id = card.getAttribute("data-flip-id");
+    if (id) rects.set(id, card.getBoundingClientRect());
+  }
+  return {
+    flipState: Flip.getState(cards, { props: "borderColor" }),
+    rects,
+  };
+}
+
+function playLandingHighlight(card: HTMLElement, pulse: TaskPulse): void {
+  gsap.fromTo(
+    card,
+    { boxShadow: `0 0 0 2px ${pulse.color}, 0 10px 26px rgba(0,0,0,0.28)` },
+    {
+      boxShadow: "0 0 0 0px transparent",
+      duration: 1.0,
+      ease: "power2.out",
+      clearProps: "boxShadow",
+    }
+  );
+
+  const pill = card.querySelector<HTMLElement>(".card-pulse");
+  if (pill) {
+    gsap.fromTo(
+      pill,
+      { autoAlpha: 0, y: 6, scale: 0.9 },
+      {
+        autoAlpha: 1,
+        y: 0,
+        scale: 1,
+        duration: 0.24,
+        ease: "back.out(1.7)",
+        clearProps: "transform,opacity",
+      }
+    );
+  }
 }
 
 export function playBoardFlip(
-  state: Flip.FlipState | null,
+  snapshot: BoardFlipSnapshot | null,
   diff: BoardDiff,
   pulses: TaskPulse[]
 ): void {
@@ -329,85 +401,134 @@ export function playBoardFlip(
     changedCount: changedIds.size,
   });
 
-  if (pendingFrame && typeof cancelAnimationFrame === "function") {
-    cancelAnimationFrame(pendingFrame);
-  }
-
-  const schedule = typeof requestAnimationFrame === "function"
-    ? requestAnimationFrame
-    : (cb: () => void) => setTimeout(cb, 0) as unknown as number;
-
-  pendingFrame = schedule(() => {
-    pendingFrame = 0;
+  scheduledFlush = true;
+  queueMicrotask(() => {
+    if (!scheduledFlush) return;
+    scheduledFlush = false;
     if (!container.isConnected || !motionEnabled() || prefersReducedMotion()) return;
 
+    cleanupFlyingClones();
     boardCtx?.revert();
+
     boardCtx = gsap.context(() => {
-      if (state && shouldFlip) {
-        Flip.from(state, {
-          targets: ".card[data-flip-id]",
-          absolute: true,
-          scale: true,
-          simple: true,
-          duration: 0.42,
-          ease: "power3.out",
-          stagger: 0.025,
-          onEnter: (els) =>
-            gsap.fromTo(
-              els,
-              { autoAlpha: 0, y: -10, scale: 0.96 },
-              {
-                autoAlpha: 1,
-                y: 0,
-                scale: 1,
-                duration: 0.32,
-                ease: "power2.out",
-                stagger: 0.03,
-                clearProps: "transform,opacity",
+      const pulseByTask = new Map(pulses.map((p) => [p.taskId, p]));
+      const flyingIds = new Set<string>();
+
+      if (snapshot && shouldFlip) {
+        for (const id of diff.moved) {
+          const fromRect = snapshot.rects.get(id);
+          const targetCard = container.querySelector<HTMLElement>(
+            `.card[data-flip-id="${CSS.escape(id)}"]`
+          );
+          if (!fromRect || !targetCard || typeof document === "undefined") continue;
+
+          const toRect = targetCard.getBoundingClientRect();
+          const dx = toRect.left - fromRect.left;
+          const dy = toRect.top - fromRect.top;
+          if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
+
+          const pulse = pulseByTask.get(id);
+          const color = pulse?.color || "var(--accent)";
+
+          const clone = targetCard.cloneNode(true) as HTMLElement;
+          clone.removeAttribute("data-flip-id");
+          clone.removeAttribute("data-task-id");
+          clone.style.position = "fixed";
+          clone.style.left = `${fromRect.left}px`;
+          clone.style.top = `${fromRect.top}px`;
+          clone.style.width = `${fromRect.width}px`;
+          clone.style.height = `${fromRect.height}px`;
+          clone.style.margin = "0";
+          clone.style.zIndex = "9999";
+          clone.style.pointerEvents = "none";
+          clone.style.borderColor = color;
+          clone.style.willChange = "transform";
+
+          document.body.appendChild(clone);
+          targetCard.style.visibility = "hidden";
+          const flightEntry = { clone, target: targetCard };
+          activeFlights.push(flightEntry);
+          flyingIds.add(id);
+
+          const tl = gsap.timeline({
+            onComplete: () => {
+              clone.remove();
+              const idx = activeFlights.indexOf(flightEntry);
+              if (idx >= 0) activeFlights.splice(idx, 1);
+              if (targetCard.isConnected) {
+                targetCard.style.visibility = "";
+                if (pulse) playLandingHighlight(targetCard, pulse);
               }
-            ),
-          onLeave: (els) =>
-            gsap.to(els, {
-              autoAlpha: 0,
-              scale: 0.94,
-              duration: 0.2,
-              ease: "power2.in",
-            }),
-        });
+            },
+          });
+
+          tl.to(clone, { x: dx, y: dy, duration: 0.48, ease: "power3.inOut" }, 0)
+            .to(
+              clone,
+              {
+                scale: 1.04,
+                boxShadow: `0 18px 40px rgba(0, 0, 0, 0.42), 0 0 0 2px ${color}`,
+                duration: 0.2,
+                ease: "power2.out",
+              },
+              0
+            )
+            .to(
+              clone,
+              {
+                scale: 1,
+                boxShadow: `0 0 0 2px ${color}`,
+                duration: 0.28,
+                ease: "power2.inOut",
+              },
+              0.2
+            );
+        }
+
+        const otherCards = Array.from(
+          container.querySelectorAll<HTMLElement>(".card[data-flip-id]")
+        ).filter((el) => !flyingIds.has(el.getAttribute("data-flip-id") || ""));
+
+        if (otherCards.length > 0) {
+          Flip.from(snapshot.flipState, {
+            targets: otherCards,
+            absolute: false,
+            scale: true,
+            simple: true,
+            duration: 0.36,
+            ease: "power3.out",
+            stagger: 0.02,
+            onEnter: (els) =>
+              gsap.fromTo(
+                els,
+                { autoAlpha: 0, y: -10, scale: 0.96 },
+                {
+                  autoAlpha: 1,
+                  y: 0,
+                  scale: 1,
+                  duration: 0.32,
+                  ease: "power2.out",
+                  stagger: 0.03,
+                  clearProps: "transform,opacity",
+                }
+              ),
+            onLeave: (els) =>
+              gsap.to(els, {
+                autoAlpha: 0,
+                scale: 0.94,
+                duration: 0.2,
+                ease: "power2.in",
+              }),
+          });
+        }
       }
 
       for (const pulse of pulses) {
+        if (flyingIds.has(pulse.taskId)) continue;
         const card = container.querySelector<HTMLElement>(
           `.card[data-flip-id="${CSS.escape(pulse.taskId)}"]`
         );
-        if (!card) continue;
-
-        gsap.fromTo(
-          card,
-          { boxShadow: `0 0 0 2px ${pulse.color}, 0 10px 26px rgba(0,0,0,0.28)` },
-          {
-            boxShadow: "0 0 0 0px transparent",
-            duration: 1.1,
-            ease: "power2.out",
-            clearProps: "boxShadow",
-          }
-        );
-
-        const pill = card.querySelector<HTMLElement>(".card-pulse");
-        if (pill) {
-          gsap.fromTo(
-            pill,
-            { autoAlpha: 0, y: 6, scale: 0.9 },
-            {
-              autoAlpha: 1,
-              y: 0,
-              scale: 1,
-              duration: 0.24,
-              ease: "back.out(1.7)",
-              clearProps: "transform,opacity",
-            }
-          );
-        }
+        if (card) playLandingHighlight(card, pulse);
       }
     }, container);
   });

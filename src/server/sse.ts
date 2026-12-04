@@ -57,7 +57,7 @@ export class SSEHub {
           } catch {
             cleanup();
           }
-        }, 25_000);
+        }, 15_000);
 
         if (signal) {
           if (signal.aborted) {

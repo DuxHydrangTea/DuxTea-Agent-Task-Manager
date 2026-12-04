@@ -16,6 +16,9 @@ export function toggleSide(on = !sideOpen()) {
 export function connectSSE(): () => void {
   const es = new EventSource("/api/events");
   let projTimer: ReturnType<typeof setTimeout> | undefined;
+  let boardTimer: ReturnType<typeof setTimeout> | undefined;
+  let reloadAllFlag = false;
+  let wasOffline = false;
 
   const scheduleProjects = () => {
     clearTimeout(projTimer);
@@ -24,8 +27,28 @@ export function connectSSE(): () => void {
     }, 350);
   };
 
-  es.onopen = () => setSseOnline(true);
-  es.onerror = () => setSseOnline(false);
+  const scheduleBoardReload = (includeProjects = false) => {
+    if (includeProjects) reloadAllFlag = true;
+    clearTimeout(boardTimer);
+    boardTimer = setTimeout(() => {
+      const doAll = reloadAllFlag;
+      reloadAllFlag = false;
+      if (doAll) void loadProjects();
+      void loadBoard();
+    }, 50);
+  };
+
+  es.onopen = () => {
+    setSseOnline(true);
+    if (wasOffline) {
+      wasOffline = false;
+      scheduleBoardReload(true);
+    }
+  };
+  es.onerror = () => {
+    wasOffline = true;
+    setSseOnline(false);
+  };
 
   es.onmessage = (ev) => {
     setSseOnline(true);
@@ -43,21 +66,21 @@ export function connectSSE(): () => void {
         });
       }
       if (!msg.project) {
-        void loadProjects();
-        void loadBoard();
+        scheduleBoardReload(true);
         return;
       }
       if (msg.project === projId()) {
-        void loadBoard();
+        scheduleBoardReload(false);
       }
       scheduleProjects();
     } catch {
-      void loadBoard();
+      scheduleBoardReload(false);
     }
   };
 
   return () => {
     clearTimeout(projTimer);
+    clearTimeout(boardTimer);
     es.close();
   };
 }
