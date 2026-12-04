@@ -1,4 +1,5 @@
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
+import { doneColumn } from "../../shared/constants";
 import type { Check, Comment } from "../../shared/types";
 import { openConfirm } from "./DialogModal";
 import {
@@ -18,7 +19,7 @@ import {
 import { CommentBubble } from "./CommentBubble";
 import { MarkdownView } from "./MarkdownView";
 import { planStatusLabel, priorityLabel } from "../lib/vi";
-import { animateCheckPop, animatePanelIn } from "../state/motion";
+import { animateApproveAction, animateCheckPop, animatePanelIn } from "../state/motion";
 
 export function TaskDrawer() {
   const task = createMemo(() => boardState.tasks.find((t) => t.id === openTaskId()));
@@ -157,6 +158,20 @@ export function TaskDrawer() {
                   <span>{t().id}</span>
                   <span class={`live ${liveSaved() ? "show" : ""}`}>Đã lưu</span>
                   <div class="spacer" />
+                  <Show when={t().column === "review"}>
+                    <button
+                      class="btn"
+                      type="button"
+                      onClick={async (e) => {
+                        const doneCol = doneColumn(boardState.columns);
+                        if (!doneCol) return;
+                        await animateApproveAction(e.currentTarget);
+                        void saveAndReload("move_task", { id: t().id, column: doneCol.id });
+                      }}
+                    >
+                      Duyệt
+                    </button>
+                  </Show>
                   <button class="icon-btn" type="button" onClick={() => closeTask()} title="Đóng">
                     ✕
                   </button>

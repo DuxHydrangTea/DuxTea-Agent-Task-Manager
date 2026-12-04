@@ -2162,3 +2162,29 @@ input.toggle:checked::after {
   gap: 8px;
   margin-top: 4px;
 }
+
+.btn-approve {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid #15803d;
+  background: #16a34a;
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  transition: background 0.15s ease, transform 0.1s ease;
+}
+
+.btn-approve:hover {
+  background: #15803d;
+}
+
+.btn-approve:active {
+  transform: translateY(1px);
+}

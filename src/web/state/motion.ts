@@ -691,4 +691,43 @@ export function animateFeedItem(el: HTMLElement): void {
   );
 }
 
+export function animateApproveAction(btn: HTMLElement | null | undefined): Promise<void> {
+  if (!btn || !motionEnabled() || prefersReducedMotion()) {
+    return Promise.resolve();
+  }
+  const card = btn.closest(".card") as HTMLElement | null;
+  return new Promise((resolve) => {
+    const tl = gsap.timeline({
+      onComplete: () => {
+        gsap.set(btn, { clearProps: "transform,boxShadow" });
+        if (card) gsap.set(card, { clearProps: "transform,boxShadow" });
+        resolve();
+      },
+    });
+    tl.to(btn, {
+      scale: 0.92,
+      duration: 0.08,
+      ease: "power2.in",
+    }).to(btn, {
+      scale: 1.04,
+      boxShadow: "0 0 0 4px rgba(22, 163, 74, 0.28)",
+      duration: 0.16,
+      ease: "back.out(2.5)",
+    });
+    if (card) {
+      tl.to(
+        card,
+        {
+          y: -4,
+          scale: 1.015,
+          boxShadow: "0 12px 26px rgba(22, 163, 74, 0.22)",
+          duration: 0.22,
+          ease: "power2.out",
+        },
+        0.06
+      );
+    }
+  });
+}
+
 export { motionEnabled, taskPulses };

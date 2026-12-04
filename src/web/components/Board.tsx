@@ -1,5 +1,5 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
-import { ROLE_CLOSED } from "../../shared/constants";
+import { ROLE_CLOSED, doneColumn } from "../../shared/constants";
 import type { Task } from "../../shared/types";
 import {
   PRIO_COLOR,
@@ -20,8 +20,10 @@ import {
   subtasksOf,
 } from "../state/board";
 import {
+  animateApproveAction,
   animateBoardEntrance,
   cleanupBoardMotion,
+  emitTaskPulse,
   isActorLive,
   registerBoardElement,
   taskPulses,
@@ -257,6 +259,30 @@ export function Board() {
                                   <Avatar name={name()} member={assignee()} />
                                 </span>
                               )}
+                            </Show>
+                            <Show when={col.id === "review" || col.role === "review"}>
+                              <button
+                                type="button"
+                                class="btn-approve"
+                                title="Duyệt và chuyển sang Hoàn thành"
+                                onClick={async (e) => {
+                                  e.stopPropagation();
+                                  const doneCol = doneColumn(boardState.columns);
+                                  if (!doneCol) return;
+                                  const btn = e.currentTarget;
+                                  await animateApproveAction(btn);
+                                  emitTaskPulse({
+                                    taskId: t.id,
+                                    actor: boardState.settings.me || "me",
+                                    label: "Đã duyệt",
+                                    color: "#16a34a",
+                                    kind: "move",
+                                  });
+                                  void saveAndReload("move_task", { id: t.id, column: doneCol.id });
+                                }}
+                              >
+                                Duyệt
+                              </button>
                             </Show>
                           </div>
 
