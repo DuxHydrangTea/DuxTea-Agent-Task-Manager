@@ -10,7 +10,7 @@
     "build:web": "vite build",
     "build:bin": "bun run scripts/build-bin.ts",
     "seed:demo": "bun run scripts/seed-demo.ts",
-    "demo:agents": "bun run scripts/demo-agents.ts",
+    "demo:agents": "bun run scripts/seed-demo.ts --reset && bun run scripts/demo-agents.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test"
   },
