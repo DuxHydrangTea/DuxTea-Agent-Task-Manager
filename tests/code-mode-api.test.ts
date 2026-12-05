@@ -94,3 +94,38 @@ test("Code Mode releases its active slot after cancellation and invalidates cred
     }
   } finally { db.close(); }
 });
+
+test("Code Mode cancels a queued run and starts the next one when a slot opens", async () => {
+  const db = KanbanDB.open(":memory:", "operator");
+  try {
+    const project = db.addProject("Queue");
+    const service = new CodeMode(db);
+    service.setSettings(project.id, true);
+    const agents = ["first", "second", "third", "fourth"].map((agent) => {
+      db.project(project.id).joinAgent(agent);
+      const { id } = service.issue(project.id, agent, ["read"], 5);
+      return service.check(id, project.id);
+    });
+    const [first, second, third, fourth] = agents;
+    const input = (code: string) => ({ requestId: randomUUID(), sdkVersion: "1", mode: "read", code });
+    const long = input("() => { for (;;) {} }");
+    const running = [service.run(first, long), service.run(second, long)];
+    const canceled = await service.run(third, input("() => 3"));
+    const accepted = await service.run(fourth, input("() => 4"));
+    expect(canceled.status).toBe("queued");
+    expect(accepted.status).toBe("queued");
+    expect(service.cancel(canceled.runId, third).status).toBe("canceled");
+    const started = await service.run(first, long);
+    service.cancel(started.runId, first);
+    await Promise.all(running);
+    const timeout = Date.now() + 2000;
+    let status = service.get(accepted.runId, project.id);
+    while (status.status === "queued" || status.status === "running") {
+      if (Date.now() >= timeout) break;
+      await Bun.sleep(25);
+      status = service.get(accepted.runId, project.id);
+    }
+    expect(status).toMatchObject({ status: "succeeded", result: 4 });
+    expect(service.get(canceled.runId, project.id).status).toBe("canceled");
+  } finally { db.close(); }
+});

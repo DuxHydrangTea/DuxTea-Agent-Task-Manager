@@ -32,7 +32,7 @@ Payload của `run_code` có dạng sau. Tạo UUID mới cho mỗi tác vụ lo
 - Với `mode: "read"`, script chỉ có các hàm đọc. Danh sách phân trang theo `offset`, `limit` và `nextOffset`.
 - Với `mode: "draft"`, script có thêm `kanban.draft.*` nếu token có quyền tương ứng. `proposalId` trong kết quả dẫn tới đề xuất trong Cài đặt. Người điều phối kiểm tra dữ liệu trước và sau rồi **Duyệt và áp dụng** hoặc **Từ chối**. Đề xuất hết hạn sau 10 phút. Tạo và di chuyển task trong draft áp dụng cho cột kế hoạch hoặc chờ làm. Task đang thực thi có luồng vòng đời riêng.
 - Với quyền `lifecycle`, gọi tool `task_lifecycle` với đối số `command`. Tra schema cho `start`, `prepareHandoff`, `resume` và `finish`. Giữ mã phiên bàn giao ở client và gửi qua đối số lệnh. Người điều phối xác nhận bàn giao trên bảng trước khi người nhận tiếp tục.
-- API HTTP tương ứng có tiền tố `/api/p/<project-id>/code-mode`. Dùng `GET /capabilities`, `POST /runs`, `GET /runs/<runId>`, `POST /runs/<runId>/cancel` và `POST /lifecycle` với header `Authorization: Bearer <token>`.
+- API HTTP tương ứng có tiền tố `/api/p/<project-id>/code-mode`. Dùng `GET /capabilities`, `POST /runs`, `GET /runs/<runId>`, `POST /runs/<runId>/cancel` và `POST /lifecycle` với header `Authorization: Bearer <token>`. Khi hai runner đang bận, server có thể xếp tối đa hai lượt vào hàng chờ và trả `runId` ngay.
 
 ## Chuyển đổi và quay lại
 

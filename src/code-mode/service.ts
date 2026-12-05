@@ -22,10 +22,11 @@ type RunRow = {
   id: string; fingerprint: string; state: string; result: string | null; error: string | null;
   calls: number; duration: number; used: string;
 };
-type Active = { controller: AbortController; credential: Credential };
+type Active = { controller: AbortController; credential: Credential; launch?: () => void };
 
 export class CodeMode {
   private readonly active = new Map<string, Active>();
+  private running = 0;
   private pairingDigest?: string;
   private session?: { digest: string; expires: number };
   readonly drafts: Drafts;
@@ -175,6 +176,9 @@ export class CodeMode {
     const { id: credentialId, agent, pid } = credential;
     this.check(credentialId, pid, "read");
     if (input.mode === "draft") this.check(credentialId, pid, "draft");
+    if (Buffer.byteLength(input.code) > RUNNER_LIMITS.source) {
+      throw new CodeModeError("LIMIT_EXCEEDED", 413, "Script source is too large.");
+    }
     const fingerprint = digest(JSON.stringify([input.mode, input.sdkVersion, input.code]));
     const existing = this.kdb.db.query<RunRow, [string, string, string]>(
       "SELECT * FROM code_mode_runs WHERE pid=? AND agent=? AND request_id=?").get(pid, agent, input.requestId);
@@ -182,14 +186,51 @@ export class CodeMode {
       if (existing.fingerprint !== fingerprint) throw new CodeModeError("CONFLICT", 409, "Request ID is already in use.");
       return this.get(existing.id, pid, agent);
     }
-    if (this.active.size >= 2 || [...this.active.values()].some((active) => active.credential.agent === agent &&
+    if (this.active.size >= 4 || [...this.active.values()].some((active) => active.credential.agent === agent &&
       active.credential.pid === pid)) throw new CodeModeError("LIMIT_EXCEEDED", 429, "Runner is busy.");
     const id = randomUUID();
-    const start = performance.now();
+    const queued = this.running >= 2;
     this.kdb.db.query(`INSERT INTO code_mode_runs(id,pid,agent,request_id,fingerprint,code_digest,state,created)
-      VALUES(?,?,?,?,?,?,'running',?)`).run(id, pid, agent, input.requestId, fingerprint, digest(input.code), Date.now());
+      VALUES(?,?,?,?,?,?,?,?)`).run(id, pid, agent, input.requestId, fingerprint, digest(input.code), queued ? "queued" : "running", Date.now());
     const controller = new AbortController();
-    this.active.set(id, { controller, credential });
+    const deadline = setTimeout(() => controller.abort(new RunError("TIMEOUT", "Run exceeded its time budget.")), RUNNER_LIMITS.wallMs);
+    const slot: Active = { controller, credential };
+    this.active.set(id, slot);
+    const launch = () => {
+      slot.launch = undefined;
+      this.running++;
+      return this.execute(id, credential, input, controller).finally(() => {
+        clearTimeout(deadline);
+        this.active.delete(id);
+        this.running--;
+        const next = [...this.active.values()].find((entry) => entry.launch);
+        next?.launch?.();
+      });
+    };
+    if (!queued) return launch();
+    slot.launch = () => {
+      void launch().catch(() => {
+        this.kdb.db.query("UPDATE code_mode_runs SET state='failed',error=? WHERE id=? AND state IN ('queued','running')")
+          .run(JSON.stringify({ code: "RUNNER_UNAVAILABLE", message: "Queued run failed." }), id);
+      });
+    };
+    controller.signal.addEventListener("abort", () => {
+      if (!slot.launch) return;
+      slot.launch = undefined;
+      this.active.delete(id);
+      clearTimeout(deadline);
+      const failure = controller.signal.reason instanceof RunError ? controller.signal.reason :
+        new RunError("CANCELED", "Run canceled.");
+      this.kdb.db.query("UPDATE code_mode_runs SET state=?,error=? WHERE id=? AND state='queued'")
+        .run(failure.code === "TIMEOUT" ? "timed_out" : "canceled",
+          JSON.stringify({ code: failure.code, message: failure.message }), id);
+    }, { once: true });
+    return this.get(id, pid, agent);
+  }
+
+  private async execute(id: string, credential: Credential, input: RunInput, controller: AbortController) {
+    const { id: credentialId, pid, agent } = credential;
+    const start = performance.now();
     const store = this.kdb.project(pid);
     const used = new Set<string>();
     const operations: DraftOperation[] = [];
@@ -209,6 +250,9 @@ export class CodeMode {
       }
     };
     try {
+      this.check(credentialId, pid, "read");
+      if (input.mode === "draft") this.check(credentialId, pid, "draft");
+      this.kdb.db.query("UPDATE code_mode_runs SET state='running' WHERE id=? AND state='queued'").run(id);
       const output = await runCode(input.code, capabilities, (name, args) => {
         this.check(credentialId, pid, "read");
         calls++;
@@ -227,13 +271,15 @@ export class CodeMode {
       result = encode(output, RUNNER_LIMITS.result);
     } catch (cause) {
       const failure = rows > 200 ? new RunError("LIMIT_EXCEEDED", "Run row limit reached.") :
+        controller.signal.reason instanceof RunError ? controller.signal.reason :
         proposalFailure instanceof CodeModeError || proposalFailure instanceof RunError ? proposalFailure :
         cause instanceof RunError || cause instanceof CodeModeError ? cause :
           new RunError("RUNNER_ERROR", "Runner failed.");
       state = failure.code === "TIMEOUT" ? "timed_out" : failure.code === "CANCELED" ? "canceled" : "failed";
-      error = JSON.stringify({ code: failure.code, message: failure.message });
-    } finally {
-      this.active.delete(id);
+      const publicCode = failure.code === "INVALID_CODE" ? "INVALID_REQUEST" :
+        failure.code === "RUNNER_ERROR" ? "RUNNER_UNAVAILABLE" :
+        failure.code === "CAPABILITY_DENIED" ? "FORBIDDEN" : failure.code;
+      error = JSON.stringify({ code: publicCode, message: failure.message });
     }
     this.kdb.atomic(() => {
       if (state === "succeeded" && result !== null && operations.length) {

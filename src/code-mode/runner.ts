@@ -17,8 +17,9 @@ export async function runCode(
     throw new RunError("RUNNER_ERROR", "Invalid capability catalog.");
   }
   const compiled = /(?:\$bunfs|~bun)/i.test(import.meta.path);
-  const command = compiled ? [process.execPath] : [process.execPath, path.resolve(import.meta.dir, "../cli/main.ts")];
-  const child = Bun.spawn([...command, "--code-mode-runner"], {
+  const command = compiled ? [process.execPath, "--code-mode-runner"] :
+    [process.execPath, path.resolve(import.meta.dir, "worker.ts")];
+  const child = Bun.spawn(command, {
     stdin: "pipe",
     stdout: "pipe",
     stderr: "ignore",
