@@ -1,5 +1,5 @@
 import { Show, onCleanup, onMount } from "solid-js";
-import { ActivitySide } from "./components/ActivitySide";
+import { ActivityBubble } from "./components/ActivityBubble";
 import { Board } from "./components/Board";
 import { DiagramModal } from "./components/DiagramModal";
 import { DialogModal, closeDialog, dialogOpen } from "./components/DialogModal";
@@ -18,7 +18,7 @@ import {
   toggleProjects,
   viewMode,
 } from "./state/board";
-import { connectSSE, sideOpen, toggleSide } from "./state/sse";
+import { connectSSE } from "./state/sse";
 import { applyAppearance } from "./state/theme";
 
 export default function App() {
@@ -89,26 +89,6 @@ export default function App() {
           </svg>
         </button>
 
-        <button
-          type="button"
-          class={sideOpen() ? "on" : ""}
-          title="Hoạt động & MCP"
-          onClick={() => toggleSide()}
-        >
-          <svg
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
-          </svg>
-        </button>
-
         <div class="fill" />
       </nav>
 
@@ -120,10 +100,10 @@ export default function App() {
           <Show when={viewMode() === "board"} fallback={<PlansViewer />}>
             <Board />
           </Show>
-          <ActivitySide />
         </main>
       </div>
 
+      <ActivityBubble />
       <TaskDrawer />
       <SettingsDrawer />
       <Palette />

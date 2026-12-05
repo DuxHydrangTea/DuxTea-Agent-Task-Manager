@@ -619,6 +619,13 @@ export class ProjectStore {
     }));
   }
 
+  countUnreadActivity(after: number, through: number): number {
+    if (after >= through) return 0;
+    return this.db.query<{ total: number }, [string, number, number]>(
+      "SELECT COUNT(*) AS total FROM events WHERE project=? AND id>? AND id<=?",
+    ).get(this.pid, after, through)?.total ?? 0;
+  }
+
   protected write<T>(who: string, via: string, fn: () => { event: Omit<Event, "id" | "t" | "who" | "via">; result?: T }): T {
     return this.kdb.write(() => {
       const { event, result } = fn();

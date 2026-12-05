@@ -182,6 +182,7 @@ export interface Board {
   priorities: string[];
   tasks: Task[];
   events: Event[];
+  unreadActivity?: number;
   seen: Record<string, number>;
   db: string;
   sync?: SyncStatus;

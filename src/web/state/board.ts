@@ -1,6 +1,7 @@
 import { createSignal } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { openPrompt } from "../components/DialogModal";
+import { activityCheckpoint, applyActivitySnapshot } from "./activity";
 import { ROLE_CLOSED, doneColumn } from "../../shared/constants";
 import type { Board, Member, ProjectSummary, Task } from "../../shared/types";
 import {
@@ -180,9 +181,11 @@ export async function loadBoard() {
   const pid = projId();
   if (!pid) return;
   const my = ++reqSeq;
-  const res = await fetch(`/api/p/${encodeURIComponent(pid)}/board`);
+  const activityAfter = activityCheckpoint(pid);
+  const query = activityAfter === undefined ? "" : `?activityAfter=${activityAfter}`;
+  const res = await fetch(`/api/p/${encodeURIComponent(pid)}/board${query}`);
   const data = (await res.json()) as Board & { error?: string };
-  if (my < appliedSeq) return;
+  if (my < appliedSeq || pid !== projId()) return;
   if (!res.ok) {
     showToast(data.error || "Không tìm thấy dự án");
     const other = projects().find((p) => p.id !== pid);
@@ -204,6 +207,9 @@ export async function loadBoard() {
 
   setBoardState(reconcile(data));
   setOnline(true);
+  if (!applyActivitySnapshot(pid, data.events[0]?.id ?? 0, activityAfter, data.unreadActivity ?? 0)) {
+    void loadBoard();
+  }
 
   if (sameProject) {
     const diff = diffBoardTasks(prevTasks, data.tasks);

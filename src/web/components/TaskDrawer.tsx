@@ -199,6 +199,7 @@ export function TaskDrawer() {
                 <div class="d-body">
                   <div class="d-main">
                     <textarea
+                      id="task-drawer-title"
                       class="d-title"
                       rows={2}
                       value={titleDraft()}

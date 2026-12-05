@@ -17,6 +17,32 @@ function withApi(fn: (app: ReturnType<typeof createApp>, db: KanbanDB) => Promis
 }
 
 describe("HTTP API, localOnly middleware & SSE", () => {
+  test("counts unread activity per project even beyond the history limit", async () => {
+    await withApi(async (app, db) => {
+      db.addProject("Other");
+      const project = db.project("demo");
+      project.createTask("me", "ui", { title: "Read activity" });
+      const cursor = project.events(1)[0].id;
+      const insert = db.db.query("INSERT INTO events(project,t,who,via,action) VALUES (?,?,?,?,?)");
+      db.db.transaction(() => {
+        for (let i = 0; i < 106; i++) {
+          insert.run("other", Date.now(), "other-agent", "mcp", "commented");
+          insert.run("demo", Date.now(), "agent", "mcp", "commented");
+        }
+      })();
+      const endpoint = "http://127.0.0.1:7777/api/p/demo/board";
+      const response = await app.request(`${endpoint}?activityAfter=${cursor}`);
+      expect(response.status).toBe(200);
+      const board = await response.json();
+      expect(board.unreadActivity).toBe(106);
+      expect(board.events).toHaveLength(60);
+      expect(board.events.every((entry: { who: string }) => entry.who === "agent")).toBe(true);
+      const readResponse = await app.request(`${endpoint}?activityAfter=${board.events[0].id}`);
+      expect((await readResponse.json()).unreadActivity).toBe(0);
+      expect((await app.request(`${endpoint}?activityAfter=-1`)).status).toBe(400);
+    });
+  });
+
   test("rejects non-loopback Host headers and non-JSON POST requests", async () => {
     await withApi(async (app) => {
       const badHost = await app.request("http://evil.example.com:7777/api/projects");

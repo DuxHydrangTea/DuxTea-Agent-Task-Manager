@@ -1121,83 +1121,129 @@ main {
   }
 }
 
-/* Side panel (activity / mcp) */
-.side {
-  width: 320px;
-  flex: none;
-  border-left: 2px solid var(--border);
-  background: var(--panel);
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
+/* Floating activity */
+.activity-floating {
+  --activity-right: max(16px, env(safe-area-inset-right));
+  --activity-bottom: max(16px, env(safe-area-inset-bottom));
+  position: fixed;
+  z-index: 8;
+  right: var(--activity-right);
+  bottom: var(--activity-bottom);
 }
 
-.tabs {
+.activity-launcher {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 50px;
+  height: 50px;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  box-shadow: var(--shadow-sm);
+  background: var(--accent);
+  color: var(--accent-ink);
+  cursor: pointer;
+}
+
+.activity-launcher:hover {
+  box-shadow: var(--shadow);
+}
+
+.activity-count {
+  position: absolute;
+  top: -7px;
+  right: -6px;
+  min-width: 22px;
+  padding: 2px 4px;
+  border: 1.5px solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--text);
+  font: 700 11px/1.1 var(--mono);
+}
+
+.activity-panel {
+  position: absolute;
+  right: 0;
+  bottom: 62px;
   display: flex;
+  flex-direction: column;
+  width: min(360px, calc(100vw - var(--activity-right) - max(12px, env(safe-area-inset-left))));
+  max-height: min(540px, calc(100dvh - var(--activity-bottom) - 74px));
+  border: 2px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  background: var(--panel);
+}
+
+.activity-panel-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px;
   border-bottom: 2px solid var(--border);
   background: var(--col);
 }
 
-.tabs button {
-  flex: 1;
-  background: none;
-  border: 0;
-  border-right: 2px solid var(--border);
-  padding: 11px;
-  cursor: pointer;
-  color: var(--muted);
-  font: 700 12px var(--mono);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+.activity-panel-head h2 {
+  margin: 0;
+  font-size: 16px;
 }
 
-.tabs button:last-child {
-  border-right: 0;
-}
-
-.tabs button.on {
-  color: var(--accent-ink);
-  background: var(--accent);
-}
-
-.pane {
-  flex: 1;
-  overflow-y: auto;
-  padding: 14px;
-}
-
-.feed {
+.activity-list {
   list-style: none;
   margin: 0;
-  padding: 0;
+  padding: 8px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 3px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
-.feed li {
+.activity-entry {
   display: flex;
-  gap: 10px;
-  font-size: 13px;
+  align-items: flex-start;
+  gap: 9px;
+  width: 100%;
   padding: 7px 8px;
-  border: 1.5px solid transparent;
+  border: 1px solid transparent;
   border-radius: var(--radius);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
 }
 
-.feed li.link {
+.activity-entry-link {
+  background: transparent;
   cursor: pointer;
 }
 
-.feed li.link:hover {
+.activity-entry-link:hover {
   background: var(--card);
   border-color: var(--border);
-  box-shadow: var(--shadow-sm);
 }
 
-.feed small {
+.activity-entry-body {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.activity-entry small,
+.mcp-agents small {
   display: block;
+  margin-top: 3px;
   color: var(--muted);
   font: 500 11px var(--mono);
+}
+
+.activity-empty {
+  padding: 10px;
+  color: var(--muted);
 }
 
 code {
@@ -1208,39 +1254,18 @@ code {
   border-radius: 3px;
 }
 
-.mcp h4 {
-  margin: 0 0 8px;
-  font: 700 11px var(--mono);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--muted);
+.mcp-agents {
+  list-style: none;
+  padding: 0;
+  margin: 0;
 }
 
-.mcp .tool {
-  font: 12px var(--mono);
-  padding: 8px 10px;
-  background: var(--card);
-  border: 2px solid var(--border);
-  border-radius: var(--radius);
-  word-break: break-all;
-}
-
-.mcp .agent {
+.mcp-agents li {
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 8px 0;
-  border-bottom: 1.5px solid var(--border-soft);
-}
-
-.mcp .agent .st {
-  width: 9px;
-  height: 9px;
-  border: 1.5px solid var(--border);
-  border-radius: 1px;
-  background: var(--ok);
-  flex: none;
-  margin-left: auto;
+  border-bottom: 1px solid var(--border-soft);
 }
 
 /* Markdown, highlight.js, diagrams, and comments */

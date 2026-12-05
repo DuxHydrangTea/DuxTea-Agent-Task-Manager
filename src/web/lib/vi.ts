@@ -54,10 +54,14 @@ export const ACCENT_VI: Record<string, string> = {
 const ACTION_MAP_VI: Record<string, string> = {
   created: "đã tạo",
   "created task": "đã tạo công việc",
+  "created project": "đã tạo dự án",
   moved: "đã chuyển",
   updated: "đã cập nhật",
   edited: "đã sửa",
   commented: "đã bình luận",
+  "commented on": "đã bình luận",
+  "joined as an agent": "đã tham gia với vai trò agent",
+  merged: "đã merge",
   finished: "đã hoàn tất",
   closed: "đã đóng",
   reopened: "đã mở lại",
@@ -110,4 +114,12 @@ export function viaLabel(via: string): string {
   if (via === "mcp") return "MCP";
   if (via === "file") return "tệp tin";
   return via;
+}
+
+export function relativeActivityTime(time: number, now: number): string {
+  const seconds = Math.max(0, Math.floor((now - time) / 1000));
+  if (seconds < 60) return "vừa xong";
+  if (seconds < 3600) return `${Math.floor(seconds / 60)} phút trước`;
+  if (seconds < 86_400) return `${Math.floor(seconds / 3600)} giờ trước`;
+  return `${Math.floor(seconds / 86_400)} ngày trước`;
 }

@@ -676,21 +676,6 @@ export function animateCheckPop(el: HTMLElement | null | undefined): void {
   );
 }
 
-export function animateFeedItem(el: HTMLElement): void {
-  if (!motionEnabled() || prefersReducedMotion()) return;
-  gsap.fromTo(
-    el,
-    { autoAlpha: 0, x: -10 },
-    {
-      autoAlpha: 1,
-      x: 0,
-      duration: 0.28,
-      ease: "power2.out",
-      clearProps: "transform,opacity",
-    }
-  );
-}
-
 export function animateApproveAction(btn: HTMLElement | null | undefined): Promise<void> {
   if (!btn || !motionEnabled() || prefersReducedMotion()) {
     return Promise.resolve();

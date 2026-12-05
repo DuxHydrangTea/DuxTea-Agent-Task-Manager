@@ -3,11 +3,6 @@ import { loadBoard, loadProjects, projId } from "./board";
 import { recordRemoteEvent, type SSEEventMeta } from "./motion";
 
 const [sseOnline, setSseOnline] = createSignal<boolean | null>(null);
-const [sideOpen, setSideOpen] = createSignal<boolean>(true);
-
-export function toggleSide(on = !sideOpen()) {
-  setSideOpen(on);
-}
 
 /**
  * Connects to GET /api/events and refreshes the active board or project list
@@ -85,4 +80,4 @@ export function connectSSE(): () => void {
   };
 }
 
-export { sideOpen, sseOnline };
+export { sseOnline };

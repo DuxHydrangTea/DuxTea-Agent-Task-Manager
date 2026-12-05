@@ -13,7 +13,8 @@
     "demo:agents": "bun run scripts/seed-demo.ts --reset && bun run scripts/demo-agents.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test",
-    "test:handoff:browser": "bun run build:web && bun run scripts/test-handoff-browser.ts"
+    "test:handoff:browser": "bun run build:web && bun run scripts/test-handoff-browser.ts",
+    "test:activity:browser": "bun run build:web && bun run scripts/test-activity-browser.ts"
   },
   "dependencies": {
     "@fontsource/jetbrains-mono": "^5.3.0",

@@ -292,6 +292,14 @@ export function createApp(db?: KanbanDB, options: AppOptions = {}): Hono {
     }
     try {
       const board = store.board();
+      const unreadAfter = c.req.query("activityAfter");
+      if (unreadAfter !== undefined) {
+        const after = Number(unreadAfter);
+        if (!/^\d+$/.test(unreadAfter) || !Number.isSafeInteger(after)) {
+          return c.json({ error: "Mốc đọc hoạt động không hợp lệ." }, 400);
+        }
+        board.unreadActivity = store.countUnreadActivity(after, board.events[0]?.id ?? 0);
+      }
       for (const task of board.tasks) {
         if (task.planFormat === "html") {
           task.plan = "";
