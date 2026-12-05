@@ -464,10 +464,11 @@ export class KanbanDB {
     });
   }
 
-  reconcile(pid: string): void {
-    exportTicketsSafe(this, pid);
-    linkPlanFilesForProject(this, pid);
+  reconcile(pid: string): boolean {
+    const tickets = exportTicketsSafe(this, pid);
+    const plans = linkPlanFilesForProject(this, pid);
     this.onReconcile?.(pid);
+    return tickets && plans;
   }
 
   refreshPlans(pid: string): void {
@@ -551,7 +552,7 @@ export class KanbanDB {
    * Executes `fn` inside a SQLite transaction, persists any non-empty event,
    * reconciles external files, and publishes the event after commit.
    */
-  atomic<T>(fn: () => T): T {
+  atomic<T>(fn: () => T, reconcileFailed?: (pid: string) => void): T {
     if (this.effects) {
       const pending = this.effects;
       const size = pending.length;
@@ -571,7 +572,7 @@ export class KanbanDB {
       this.effects = undefined;
     }
     for (const pid of new Set(pending.map((item) => item.pid).filter(Boolean))) {
-      this.reconcile(pid);
+      if (!this.reconcile(pid)) reconcileFailed?.(pid);
     }
     for (const item of pending) {
       if (item.event.action) this.publish(item.pid, item.event);

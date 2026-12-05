@@ -292,17 +292,18 @@ export function refreshPlansForProject(kdb: KanbanDB, pid: string): void {
   }
 }
 
-export function linkPlanFilesForProject(kdb: KanbanDB, pid: string): void {
+export function linkPlanFilesForProject(kdb: KanbanDB, pid: string): boolean {
   const dir = projectDir(kdb, pid);
-  if (!dir) return;
+  if (!dir) return true;
   let st;
   try {
     st = getSettings(kdb.db, pid);
   } catch {
-    return;
+    return false;
   }
-  if (st.planStorage !== PLAN_STORAGE_FILES) return;
+  if (st.planStorage !== PLAN_STORAGE_FILES) return true;
 
+  let complete = true;
   const tasks = getTasks(kdb.db, pid, false);
   for (const t of tasks) {
     if (!t.plan || t.planPath || isHTMLPlan(t.plan)) continue;
@@ -320,7 +321,8 @@ export function linkPlanFilesForProject(kdb: KanbanDB, pid: string): void {
         .query(`UPDATE tasks SET plan_path=? WHERE project=? AND id=?`)
         .run(rel, pid, t.id);
     } catch {
-      // non-fatal reconcile error
+      complete = false;
     }
   }
+  return complete;
 }

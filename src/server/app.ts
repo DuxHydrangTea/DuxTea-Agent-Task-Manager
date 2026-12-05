@@ -2,7 +2,7 @@ import { mountCodeMode } from "../code-mode/routes";
 import { CodeMode } from "../code-mode/service";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { handleMcpRequest } from "../mcp/server";
+import { handleMcpRequest, legacyMcpProject } from "../mcp/server";
 import type {
   Board,
   Column,
@@ -147,12 +147,17 @@ export function createApp(db?: KanbanDB, options: AppOptions = {}): Hono {
     return app;
   }
 
-  mountCodeMode(app, new CodeMode(db, options.pairingCode));
+  const codeMode = new CodeMode(db, options.pairingCode);
+  mountCodeMode(app, codeMode);
   const hub = new SSEHub();
   db.notify = (project, event) => hub.publish(project, event);
 
-  app.all("/mcp", (c) => {
+  app.all("/mcp", async (c) => {
     const reqUrl = new URL(c.req.url);
+    const pid = legacyMcpProject(db, options.defaultProject ?? "", reqUrl);
+    if (codeMode.settings(pid).exclusive) {
+      return c.json({ error: "This project uses Code Mode. Connect to /mcp/code with a project credential." }, 403);
+    }
     const baseURL = options.baseURL ?? reqUrl.origin;
     return handleMcpRequest(
       db,

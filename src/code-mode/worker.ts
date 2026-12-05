@@ -136,3 +136,5 @@ export async function runWorker() {
     send({ type: "error", code: publicError.code, message: publicError.message });
   }
 }
+
+if (import.meta.main) await runWorker();

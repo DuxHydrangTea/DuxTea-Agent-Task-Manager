@@ -40,6 +40,8 @@ bun run dev
 
 DuxTea dùng **Streamable HTTP**. Giữ backend chạy và thay `<ten-agent>` cùng `<project-id>` bằng định danh tương ứng. Các ví dụ dưới đây kết nối tới bảng của repo này.
 
+Với **Code Mode**, agent dùng JavaScript để lọc dữ liệu hoặc soạn đề xuất trong một lượt chạy. Bật theo từng dự án ở **Cài đặt → Code Mode**. [Hướng dẫn kết nối và chuyển đổi](docs/code-mode.md)
+
 ```text
 http://127.0.0.1:7777/mcp?agent=<ten-agent>&project=<project-id>
 ```

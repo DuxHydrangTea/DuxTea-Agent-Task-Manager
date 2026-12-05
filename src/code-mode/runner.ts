@@ -17,8 +17,9 @@ export async function runCode(
     throw new RunError("RUNNER_ERROR", "Invalid capability catalog.");
   }
   const compiled = /(?:\$bunfs|~bun)/i.test(import.meta.path);
-  const command = compiled ? [process.execPath] : [process.execPath, path.resolve(import.meta.dir, "../cli/main.ts")];
-  const child = Bun.spawn([...command, "--code-mode-runner"], {
+  const command = compiled ? [process.execPath, "--code-mode-runner"] :
+    [process.execPath, path.resolve(import.meta.dir, "worker.ts")];
+  const child = Bun.spawn(command, {
     stdin: "pipe",
     stdout: "pipe",
     stderr: "ignore",
@@ -62,6 +63,7 @@ export async function runCode(
         encode(value, RUNNER_LIMITS.result);
         reply = { type: "reply", ok: true, value };
       } catch (error) {
+        if (error instanceof RunError && error.code === "LIMIT_EXCEEDED") throw error;
         reply = { type: "reply", ok: false, message: error instanceof RunError ? error.message : "Capability call failed." };
       }
       controller.signal.throwIfAborted();

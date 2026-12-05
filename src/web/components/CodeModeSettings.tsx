@@ -29,6 +29,7 @@ export function CodeModeSettings() {
   const [issued, setIssued] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const [message, setMessage] = createSignal("");
+  const [syncWarning, setSyncWarning] = createSignal(false);
   const agents = () => boardState.members.filter((member) => member.agent);
   const selected = () => agent() || agents()[0]?.name || "";
 
@@ -72,6 +73,7 @@ export function CodeModeSettings() {
     setProposals([]);
     setRuns([]);
     setIssued("");
+    setSyncWarning(false);
     if (pid && token) void action(() => refresh(pid));
   });
 
@@ -108,7 +110,23 @@ export function CodeModeSettings() {
                 }} /> Bật Code Mode cho dự án
               </label>
               <button class="btn" type="button" disabled={busy()} onClick={() => void action(() => refresh(projId()))}>Làm mới</button>
+              <button class="btn" type="button" disabled={busy()} onClick={() => {
+                void action(async () => {
+                  await request(projId(), "runner-check", {});
+                  setMessage("Runner đã thực thi JavaScript thành công.");
+                });
+              }}>Kiểm tra runner</button>
               <Show when={config.enabled}>
+                <div class="field">
+                  <label>
+                    <input type="checkbox" checked={config.exclusive} disabled={busy()} onChange={(event) => {
+                      const exclusive = event.currentTarget.checked;
+                      const pid = projId();
+                      void action(async () => { await request(pid, "settings", { enabled: true, exclusive }); await refresh(pid); });
+                    }} /> Chỉ dùng Code Mode cho agent
+                  </label>
+                  <small>Tắt lựa chọn này để kết nối lại qua endpoint MCP cũ.</small>
+                </div>
                 <div class="field">
                   <label for="code-mode-agent">Agent</label>
                   <select id="code-mode-agent" class="inp" value={selected()} onChange={(event) => setAgent(event.currentTarget.value)}>
@@ -155,6 +173,16 @@ export function CodeModeSettings() {
         </Show>
         <Show when={busy()}><p role="status">Đang xử lý…</p></Show>
         <Show when={message()}><p role="status">{message()}</p></Show>
+        <Show when={syncWarning()}>
+          <p role="status">Đã áp dụng vào bảng. Đồng bộ tệp dự án chưa hoàn tất.</p>
+          <button type="button" class="btn" disabled={busy()} onClick={() => {
+            void action(async () => {
+              const { ok } = await request<{ ok: boolean }>(projId(), "sync-files", {});
+              setSyncWarning(!ok);
+              if (ok) setMessage("Đã đồng bộ tệp dự án.");
+            });
+          }}>Thử đồng bộ lại</button>
+        </Show>
       </section>
       <Show when={configuration()}>
         <section class="s-sec">
@@ -185,7 +213,7 @@ export function CodeModeSettings() {
                       try {
                         const result = await request<{ warning?: string }>(pid, `proposals/${proposal.id}/decision`,
                           { decision, requestId, version: proposal.version });
-                        if (result.warning) setMessage(result.warning);
+                        if (result.warning) setSyncWarning(true);
                       } finally { await refresh(pid); }
                     });
                   }}>{decision === "approve" ? "Duyệt và áp dụng" : "Từ chối"}</button>
