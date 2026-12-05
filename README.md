@@ -1,61 +1,62 @@
-# DuxTea
+<p align="center"><img src="src/web/public/logo.svg" alt="" width="76" height="76"></p>
 
-Bảng Kanban cục bộ chạy trên Bun dành cho cả con người và các AI coding agent (Antigravity, Claude Code, Codex, OpenCode...), tích hợp sẵn giao diện web real-time (SSE) và **MCP Server** (Streamable HTTP).
+<h1 align="center">DuxTea</h1>
 
-## Tính năng chính
+<p align="center">Bảng Kanban cục bộ cho nhóm phát triển và AI coding agent.</p>
 
-- **Quản lý công việc trực quan**: Kéo thả thẻ theo cột (`Không thực hiện`, `Cần làm`, `Đang làm`, `Chờ duyệt`, `Hoàn thành`), lọc theo nhãn/người phụ trách, tìm kiếm nhanh (`Ctrl+K` / `/`).
-- **Tích hợp AI Agent qua MCP**: Hỗ trợ chuẩn Streamable HTTP (`/mcp?agent=<tên>&project=<id>`) với 21 tools (`get_board`, `next_task`, `start_task`, `update_progress`, `finish_task`, `create_task`, `set_plan`, ...).
-- **Đồng bộ real-time**: Cập nhật trực tiếp qua Server-Sent Events (SSE) khi agent hoặc thành viên thao tác trên bảng.
-- **Quản lý Plan & Mermaid**: Hỗ trợ đính kèm kế hoạch Markdown/HTML, bình luận theo đoạn và kiểm tra sơ đồ Mermaid.
-- **Đóng gói gọn nhẹ**: Lưu trữ cục bộ bằng SQLite (`kanban.db`), có thể build thành file thực thi đơn (`bin/agent-kanban.exe`).
+<p align="center">
+  <a href="#bắt-đầu">Bắt đầu</a> ·
+  <a href="#kết-nối-mcp">Kết nối MCP</a> ·
+  <a href="#phát-triển-và-đóng-gói">Phát triển và đóng gói</a>
+</p>
 
-## Yêu cầu & Cài đặt
+DuxTea cho phép nhóm kéo thả và duyệt task trên giao diện web trong khi agent nhận việc, ghi tiến độ và bàn giao qua MCP. Thay đổi từ hai phía xuất hiện ngay trên bảng qua Server-Sent Events (SSE). Dữ liệu được lưu cục bộ trong SQLite.
 
-- [Bun](https://bun.sh/) (v1.4+)
+## Bắt đầu
+
+Từ thư mục repo, dùng [Bun](https://bun.sh/) 1.4 trở lên để cài dependency và chạy ứng dụng.
 
 ```bash
 bun install
-```
-
-## Cách chạy
-
-### 1. Chạy môi trường phát triển (Server + Web)
-
-```bash
-# Chạy đồng thời server và Vite dev server
 bun run dev
-
-# Hoặc chạy riêng từng phần
-bun run dev:server   # Backend + MCP server tại http://127.0.0.1:7777
-bun run dev:web      # Frontend Vite dev server
 ```
 
-### 2. Build sản phẩm
+| Thành phần | Địa chỉ mặc định |
+| --- | --- |
+| Giao diện web (Vite) | [127.0.0.1:5173](http://127.0.0.1:5173) |
+| Backend và MCP | [127.0.0.1:7777](http://127.0.0.1:7777) |
 
-```bash
-bun run build:web    # Build giao diện web vào dist/
-bun run build:bin    # Build file thực thi đơn vào bin/
-```
+## Dùng bảng Kanban
 
-### 3. Kiểm tra & Test
+| Nhu cầu | Cách thực hiện |
+| --- | --- |
+| Theo dõi tiến độ | Kéo thả thẻ qua **Cần làm**, **Đang làm**, **Chờ duyệt** và **Hoàn thành**. Dùng **Không thực hiện** để đóng việc đã bỏ. |
+| Tìm task | Lọc theo nhãn hoặc người phụ trách. Mở tìm kiếm nhanh bằng `Ctrl+K` hoặc `/`. |
+| Duyệt kế hoạch | Đính kèm kế hoạch Markdown hoặc HTML, bình luận theo đoạn và kiểm tra sơ đồ Mermaid. |
+| Làm việc song song | Bật **Dùng Git Worktree riêng cho mỗi task** trong Cài đặt. Agent nhận đường dẫn worktree khi gọi `start_task`. Tùy chọn này cần một repo Git. |
 
-```bash
-bun run typecheck    # Kiểm tra TypeScript
-bun test             # Chạy toàn bộ unit test
-```
+## Kết nối MCP
 
-## Tích hợp MCP vào dự án / Workspace
-
-Khi server đang chạy tại `http://127.0.0.1:7777`, endpoint MCP sẽ có dạng:
+DuxTea dùng **Streamable HTTP**. Giữ backend chạy và thay `<ten-agent>` cùng `<project-id>` bằng định danh tương ứng. Các ví dụ dưới đây kết nối tới bảng của repo này.
 
 ```text
 http://127.0.0.1:7777/mcp?agent=<ten-agent>&project=<project-id>
 ```
 
-### Tích hợp vào Antigravity (Workspace Plugin)
+### Codex
 
-Tạo cấu hình plugin trong `.agents/plugins/agent-kanban/mcp_config.json`:
+Repo đã có cấu hình trong [`.codex/config.toml`](.codex/config.toml). Mở workspace này trong Codex, hoặc đặt cấu hình sau trong workspace khác và cập nhật `project` theo bảng cần dùng.
+
+```toml
+[mcp_servers.board]
+url = "http://127.0.0.1:7777/mcp?agent=codex&project=agent-kanban-bun"
+```
+
+Chạy `codex mcp get board` từ workspace để kiểm tra cấu hình. Mở chat mới sau khi thay đổi cấu hình MCP.
+
+### Antigravity
+
+Workspace plugin đọc cấu hình từ [`mcp_config.json`](.agents/plugins/agent-kanban/mcp_config.json).
 
 ```json
 {
@@ -67,15 +68,26 @@ Tạo cấu hình plugin trong `.agents/plugins/agent-kanban/mcp_config.json`:
 }
 ```
 
-Sau đó kiểm tra bằng CLI:
+Nếu dùng Antigravity CLI, kiểm tra plugin từ thư mục repo.
 
 ```bash
 agy plugin validate .agents/plugins/agent-kanban
 ```
 
-### Quy trình làm việc chuẩn của AI Agent
+### Luồng làm việc của agent
 
-1. `next_task` — lấy công việc ưu tiên tiếp theo.
-2. `start_task` — nhận việc và chuyển thẻ sang **Đang làm**.
-3. `update_progress` — tick checklist và ghi chú tiến độ.
-4. `finish_task` — tổng kết kết quả và tự động chuyển thẻ sang **Chờ duyệt**.
+1. Gọi `get_board` để xem các cột, thành viên và quyền trên bảng.
+2. Gọi `next_task` để tìm việc ưu tiên rồi gọi `start_task` để nhận việc. Khi MCP trả đường dẫn worktree, sửa code và chạy test trong thư mục đó.
+3. Gọi `update_progress` để đánh dấu checklist và ghi chú tiến độ.
+4. Gọi `finish_task` với tóm tắt thay đổi và kết quả kiểm thử để chuyển task sang **Chờ duyệt**.
+
+## Phát triển và đóng gói
+
+| Lệnh | Kết quả |
+| --- | --- |
+| `bun run dev:server` | Chạy riêng backend và MCP. |
+| `bun run dev:web` | Chạy riêng giao diện Vite. Backend cần chạy để dùng API. |
+| `bun run typecheck` | Kiểm tra kiểu TypeScript. |
+| `bun test` | Chạy bộ kiểm thử. |
+| `bun run build:web` | Build giao diện vào `dist/`. |
+| `bun run build:bin` | Tạo file thực thi có giao diện nhúng tại `bin/agent-kanban` (`bin/agent-kanban.exe` trên Windows). |
