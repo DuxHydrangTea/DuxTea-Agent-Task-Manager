@@ -17,7 +17,7 @@ Bảng và màn hình Kế hoạch có một nút **Hoạt động** hình bong 
 
 1. Mốc đã đọc lưu theo project trong trình duyệt. Khi vào một project lần đầu, các log có sẵn là mốc ban đầu.
 2. Khi bảng nổi đóng hoặc tab trình duyệt bị ẩn, log mới tăng số chưa đọc. Tính số bản ghi của đúng project trong SQLite để các log ở dự án khác không làm tăng đếm.
-3. Khi mở bảng nổi trong tab đang hiển thị, đánh dấu các log tới mốc đang thấy là đã đọc. Log mới nhận qua SSE cũng được đánh dấu khi người dùng vẫn đang xem bảng nổi.
+3. Khi mở bảng nổi trong tab đang hiển thị, badge về 0. Các log chưa đọc tại lúc mở được tô nền, viền và gắn nhãn **Mới** đến khi đóng bảng nổi. Các log đến khi người dùng đang xem được đánh dấu đã đọc ngay.
 4. Tải lại trang, chuyển dự án và kết nối SSE lại giữ đúng mốc đã đọc. Hai tab cùng trình duyệt chia sẻ mốc theo project. Phản hồi cũ của một dự án không áp dụng lên dự án mới.
 
 ## Kiểm thử nghiệm thu
@@ -33,5 +33,6 @@ Bảng và màn hình Kế hoạch có một nút **Hoạt động** hình bong 
 | A07 | Dùng bàn phím để mở, đóng và vào chi tiết task từ log | Các điều khiển nhận focus, Escape đóng bảng nổi, dòng log mở đúng task. |
 | A08 | Kiểm tra ở kích thước desktop và di động | Bong bóng nổi không chiếm một cột của bảng. Nội dung vừa viewport và cuộn được. |
 | A09 | Vào **Cài đặt → Kết nối MCP** với dự án có và không có agent | Hiện đúng endpoint theo project, tình trạng agent và phần kiểm tra kết nối. |
+| A10 | Mở bong bóng có log chưa đọc, nhận log mới rồi đóng và mở lại | Log chưa đọc lúc mở có nhãn **Mới**. Log đến trong lúc đang xem và các log đã đọc ở lần mở lại hiển thị bình thường. |
 
 Chạy kiểm thử API bằng `bun test tests/api.test.ts` và kiểm thử Chrome bằng `bun run test:activity:browser`.

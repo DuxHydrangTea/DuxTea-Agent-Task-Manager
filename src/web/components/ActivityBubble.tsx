@@ -1,7 +1,7 @@
 import { For, Show, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
 import type { Event } from "../../shared/types";
 import { actionLabel, relativeActivityTime, viaLabel } from "../lib/vi";
-import { acceptActivityRead, markActivityRead, unreadActivity } from "../state/activity";
+import { acceptActivityRead, activityCheckpoint, markActivityRead, unreadActivity } from "../state/activity";
 import { boardState, loadBoard, memberByName, openTask, projId } from "../state/board";
 import { Avatar } from "./Icon";
 
@@ -9,6 +9,7 @@ export function ActivityBubble() {
   const [open, setOpen] = createSignal(false);
   const [visible, setVisible] = createSignal(true);
   const [now, setNow] = createSignal(Date.now());
+  const [unreadOnOpen, setUnreadOnOpen] = createSignal<{ after: number; through: number }>();
   const count = () => unreadActivity(projId());
   let root: HTMLDivElement | undefined;
   let launcher: HTMLButtonElement | undefined;
@@ -16,6 +17,7 @@ export function ActivityBubble() {
 
   function close(restoreFocus = true) {
     setOpen(false);
+    setUnreadOnOpen(undefined);
     if (restoreFocus) launcher?.focus();
   }
 
@@ -53,10 +55,20 @@ export function ActivityBubble() {
     if (open()) {
       close();
     } else {
+      const project = projId();
+      if (boardState.project.id !== project) return;
+      const after = activityCheckpoint(project);
+      const through = boardState.events[0]?.id ?? 0;
+      setUnreadOnOpen(after !== undefined && through > after ? { after, through } : undefined);
       setNow(Date.now());
       setOpen(true);
       queueMicrotask(() => heading?.focus());
     }
+  }
+
+  function isNew(id: number): boolean {
+    const range = unreadOnOpen();
+    return Boolean(range && id > range.after && id <= range.through);
   }
 
   function showTask(id: string) {
@@ -72,6 +84,9 @@ export function ActivityBubble() {
         <span><b>{event.who}</b> {actionLabel(event.action)}{" "}
           <Show when={event.taskId}><code>{event.taskId}</code>{" "}</Show>
           {event.detail}
+          <Show when={isNew(event.id)}>
+            <span class="activity-new" title="Chưa đọc khi mở lịch sử">Mới</span>
+          </Show>
         </span>
         <small>{relativeActivityTime(event.t, now())} · qua {viaLabel(event.via)}</small>
       </span>
@@ -99,7 +114,7 @@ export function ActivityBubble() {
             <ul class="activity-list">
               <For each={boardState.events} fallback={<li class="activity-empty">Chưa có hoạt động nào</li>}>
                 {(event) => (
-                  <li>
+                  <li classList={{ "activity-item-unread": isNew(event.id) }}>
                     <Show when={event.taskId && boardState.tasks.some((task) => task.id === event.taskId)}
                       fallback={<div class="activity-entry">{entry(event)}</div>}>
                       <button type="button" class="activity-entry activity-entry-link"

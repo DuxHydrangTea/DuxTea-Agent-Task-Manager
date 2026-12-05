@@ -1228,6 +1228,25 @@ main {
   border-color: var(--border);
 }
 
+.activity-item-unread > .activity-entry {
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  border-color: color-mix(in srgb, var(--accent) 48%, var(--border));
+}
+
+.activity-item-unread > .activity-entry-link:hover {
+  background: color-mix(in srgb, var(--accent) 19%, var(--panel));
+}
+
+.activity-new {
+  display: inline-block;
+  margin-inline-start: 6px;
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text);
+  font: 700 10px/1.4 var(--mono);
+}
+
 .activity-entry-body {
   min-width: 0;
   overflow-wrap: anywhere;

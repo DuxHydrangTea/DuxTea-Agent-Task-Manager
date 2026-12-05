@@ -47,6 +47,9 @@ try {
   await page.getByRole("button", { name: firstBadge }).press("Enter");
   const panel = page.getByRole("complementary", { name: "Hoạt động" });
   await panel.waitFor();
+  const highlighted = panel.locator(".activity-item-unread");
+  assert.equal(await highlighted.count(), 1);
+  await highlighted.getByText("Mới", { exact: true }).waitFor();
   await observer.getByRole("button", { name: "Hoạt động", exact: true }).waitFor();
   assert.equal(await panel.getByRole("heading").evaluate((element) => document.activeElement === element), true);
   if (screenshots) await page.screenshot({ path: path.join(screenshots, "activity-desktop.png") });
@@ -54,6 +57,13 @@ try {
   demo.addComment("tester", "ui", { id: task.id, text: "While open" });
   await page.waitForFunction((before) => document.querySelectorAll(".activity-list > li").length > before, rowsBefore);
   await page.getByRole("button", { name: "Hoạt động", exact: true }).waitFor();
+  assert.equal(await highlighted.count(), 1);
+  assert.equal(await panel.locator(".activity-list > li:first-child.activity-item-unread").count(), 0);
+  await panel.getByRole("heading").press("Escape");
+  await panel.waitFor({ state: "hidden" });
+  await page.getByRole("button", { name: "Hoạt động", exact: true }).press("Enter");
+  await panel.waitFor();
+  assert.equal(await highlighted.count(), 0);
   await panel.getByRole("heading").press("Escape");
   await panel.waitFor({ state: "hidden" });
 
@@ -74,6 +84,7 @@ try {
   const bounds = await panel.boundingBox();
   assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 390 && bounds.y >= 0);
   assert.equal(await panel.locator(".activity-list > li").count(), 60);
+  assert.equal(await highlighted.count(), 60);
   if (screenshots) await page.screenshot({ path: path.join(screenshots, "activity-mobile.png") });
   await panel.getByRole("button", { name: /fixture-104/ }).press("Enter");
   await page.locator("#task-drawer-title").waitFor();
