@@ -17,6 +17,7 @@ import {
   PRIORITIES,
   ROLE_CLOSED,
   ROLE_DONE,
+  colByRole,
   defaultPerms,
   doneColumn,
   finishedSet,
@@ -31,6 +32,7 @@ import type {
   CommentInput,
   Event,
   HandoffGit,
+  HandoffLease,
   Label,
   Member,
   MoveInput,
@@ -45,7 +47,7 @@ import type {
 } from "../shared/types";
 import type { KanbanDB } from "./db";
 import { setPlanOnStore } from "./plans";
-import { TaskHandoffs } from "./handoffs";
+import { HandoffError, isHandoffOpen, TaskHandoffs } from "./handoffs";
 
 const TASK_COLS =
   `id,title,descr,col,priority,assignee,due,labels,checklist,pos,created,updated,link,human,parent,plan,plan_status,plan_version,plan_path,plan_approved,plan_updated,branch,commit_message,worktree,merged`;
@@ -392,6 +394,7 @@ export class ProjectStore {
   readonly kdb: KanbanDB;
   readonly pid: string;
   readonly handoffs: TaskHandoffs;
+  private mcpLeases?: ReadonlyMap<string, HandoffLease>;
 
   constructor(kdb: KanbanDB, pid: string) {
     this.kdb = kdb;
@@ -465,7 +468,7 @@ export class ProjectStore {
     }
 
     this.kdb.refreshPlans(this.pid);
-    const tasks = getTasks(this.db, this.pid, true);
+    const tasks = this.attachHandoffs(getTasks(this.db, this.pid, true));
     const labels = getLabels(this.db, this.pid, tasks);
     const events = this.events(60);
 
@@ -484,11 +487,73 @@ export class ProjectStore {
   }
 
   tasks(): Task[] {
-    return getTasks(this.db, this.pid, false);
+    return this.attachHandoffs(getTasks(this.db, this.pid, false));
   }
 
   task(id: string): Task {
-    return getTask(this.db, this.pid, id);
+    const task = getTask(this.db, this.pid, id);
+    const handoff = this.handoffs.get(id);
+    return handoff.state === "legacy" ? task : { ...task, handoff };
+  }
+
+  private attachHandoffs(tasks: Task[]): Task[] {
+    const byId = this.handoffs.list();
+    return tasks.map((task) => {
+      const handoff = byId.get(task.id);
+      return handoff ? { ...task, handoff } : task;
+    });
+  }
+
+  withHandoffLeases<T>(leases: ReadonlyMap<string, HandoffLease>, fn: () => T): T {
+    const previous = this.mcpLeases;
+    this.mcpLeases = leases;
+    try {
+      return this.kdb.atomic(fn);
+    } finally {
+      this.mcpLeases = previous;
+    }
+  }
+
+  private guardHandoffWrite(who: string, via: string, id: string, comment = false): void {
+    if (via !== "mcp") return;
+    const handoff = this.handoffs.get(id);
+    if (handoff.state === "legacy" || (handoff.state === "inactive" && comment)) return;
+    if (handoff.state === "inactive") {
+      throw new HandoffError("CONFLICT", "Task đã rời luồng thực thi.", handoff);
+    }
+    this.handoffs.checkLease(getTask(this.db, this.pid, id), who, this.mcpLeases?.get(id));
+  }
+
+  private protectHandoff(id: string): void {
+    const handoff = this.handoffs.get(id);
+    if (isHandoffOpen(handoff.state)) {
+      throw new HandoffError("CONFLICT", "Task đang trong luồng bàn giao. Dùng thao tác bàn giao tương ứng.", handoff);
+    }
+  }
+
+  hasOpenHandoffs(): boolean {
+    return Boolean(this.db.query("SELECT 1 FROM task_handoffs WHERE project=? AND state!='inactive' LIMIT 1").get(this.pid));
+  }
+
+  private protectHandoffProject(): void {
+    if (this.hasOpenHandoffs()) throw new HandoffError("CONFLICT", "Dự án có task đang bàn giao hoặc giữ phiên.");
+  }
+
+  moveHandoffTask(id: string, column: string): void {
+    const pos = this.newPos(column, "", id);
+    this.db.query("UPDATE tasks SET col=?,pos=?,updated=? WHERE project=? AND id=?")
+      .run(column, pos, Date.now(), this.pid, id);
+  }
+
+  finishHandoffTask(who: string, id: string, column: string, text: string, link?: string, commitMessage?: string): void {
+    if (link) checkLink(link);
+    const task = getTask(this.db, this.pid, id);
+    this.moveHandoffTask(id, column);
+    this.db.query("UPDATE tasks SET link=?,commit_message=? WHERE project=? AND id=?").run(
+      link || task.link || "", commitMessage?.trim() || task.commitMessage || "", this.pid, id,
+    );
+    this.db.query("INSERT INTO comments(project,task_id,who,text,t) VALUES (?,?,?,?,?)")
+      .run(this.pid, id, who, text, Date.now());
   }
 
   counts(): { open: number; total: number } {
@@ -694,6 +759,10 @@ export class ProjectStore {
       }
       const labels = input.labels ?? [];
       const parent = (input.parent ?? "").trim();
+      if (parent) {
+        this.guardHandoffWrite(who, via, parent);
+        if (via !== "mcp") this.protectHandoff(parent);
+      }
       const due = input.due ?? "";
       const link = input.link ?? "";
 
@@ -757,6 +826,20 @@ export class ProjectStore {
     return this.write(who, via, () => {
       const d = this.loadDomain();
       const t = getTask(this.db, this.pid, patch.id);
+      this.guardHandoffWrite(who, via, t.id);
+      if ((patch.assignee !== undefined && patch.assignee !== (t.assignee ?? "")) ||
+          (patch.branch !== undefined && patch.branch.trim() !== (t.branch ?? "")) ||
+          (patch.human !== undefined && patch.human !== Boolean(t.human)) ||
+          (patch.parent !== undefined && patch.parent.trim() !== (t.parent ?? ""))) {
+        this.protectHandoff(t.id);
+      }
+      if (patch.parent !== undefined && patch.parent.trim() !== (t.parent ?? "")) {
+        for (const parent of [t.parent, patch.parent.trim()]) {
+          if (!parent) continue;
+          this.guardHandoffWrite(who, via, parent);
+          if (via !== "mcp") this.protectHandoff(parent);
+        }
+      }
       const changed: string[] = [];
 
       if (patch.title !== undefined) {
@@ -873,6 +956,11 @@ export class ProjectStore {
       this.checkCol(d, input.column);
       const t = getTask(this.db, this.pid, input.id);
       const from = t.column;
+      this.guardHandoffWrite(who, via, input.id);
+      if (from !== input.column) this.protectHandoff(input.id);
+      if (via === "ui" && from !== input.column && colByRole(d.cols, "in_progress")?.id === input.column) {
+        this.handoffs.reopen(who, t, t.assignee ?? "");
+      }
       t.pos = this.newPos(input.column, input.before ?? "", t.id);
       t.column = input.column;
       t.updated = Date.now();
@@ -896,6 +984,12 @@ export class ProjectStore {
 
   startTask(agent: string, id: string, column: string, note?: string): { task: Task; worktreeInfo?: string } {
     return this.write(agent, "mcp", () => {
+      const handoff = this.handoffs.get(id);
+      if (handoff.state !== "legacy") {
+        throw new HandoffError("CONFLICT", handoff.state === "ready"
+          ? "Task sẵn sàng tiếp tục. Dùng resume_task."
+          : "Task đang được quản lý qua luồng bàn giao.", handoff);
+      }
       const d = this.loadDomain();
       const t = getTask(this.db, this.pid, id);
       if (t.assignee && t.assignee !== agent) {
@@ -937,6 +1031,11 @@ export class ProjectStore {
         .query(`SELECT ${TASK_COLS} FROM tasks WHERE project=? AND parent=?`)
         .all(this.pid, id) as TaskRow[];
       const subs = subRows.map(rowToTask);
+      for (const affected of [t, ...subs]) {
+        this.guardHandoffWrite(who, via, affected.id);
+        this.protectHandoff(affected.id);
+      }
+      if (t.parent) this.protectHandoff(t.parent);
       const cleanupTargets = [t, ...subs].filter((x) => Boolean(x.worktree));
       const dir = this.kdb.projects().find((p) => p.id === this.pid)?.dir;
       for (const target of cleanupTargets) {
@@ -982,6 +1081,9 @@ export class ProjectStore {
       }
       checkRoles(cols);
       const old = getColumns(this.db, this.pid);
+      if (this.hasOpenHandoffs() && colByRole(old, "in_progress")?.id !== colByRole(cols, "in_progress")?.id) {
+        this.protectHandoffProject();
+      }
       for (const c of old) {
         const row = this.db
           .query(`SELECT count(*) AS n FROM tasks WHERE project=? AND col=?`)
@@ -1039,7 +1141,9 @@ export class ProjectStore {
         throw new Error(`you (${this.kdb.me()}) can't remove yourself`);
       }
       const old = getMembers(this.db);
+      const agents = new Set(ms.filter((m) => m.agent).map((m) => m.name));
       for (const m of old) {
+        if (m.agent && !agents.has(m.name)) this.handoffs.revokeMember(who, m.name);
         if (!keep.has(m.name)) {
           this.db.query(`UPDATE tasks SET assignee='' WHERE assignee=?`).run(m.name);
         }
@@ -1111,6 +1215,7 @@ export class ProjectStore {
 
   deleteAllTasks(who: string): void {
     this.write(who, "ui", () => {
+      this.protectHandoffProject();
       this.db.query(`DELETE FROM comments WHERE project=?`).run(this.pid);
       this.db.query(`DELETE FROM tasks WHERE project=?`).run(this.pid);
       return { event: { action: "deleted all tasks" } };
@@ -1132,7 +1237,10 @@ export class ProjectStore {
   }
 
   setPlan(who: string, via: string, input: PlanInput): Task {
-    return setPlanOnStore(this.kdb, this.pid, who, via, input);
+    return this.kdb.atomic(() => {
+      this.guardHandoffWrite(who, via, input.id);
+      return setPlanOnStore(this.kdb, this.pid, who, via, input);
+    });
   }
 
   joinAgent(name: string): void {
@@ -1152,6 +1260,7 @@ export class ProjectStore {
 
   addComment(who: string, via: string, input: CommentInput): Comment {
     return this.write(who, via, () => {
+      this.guardHandoffWrite(who, via, input.id, true);
       if (!input.text?.trim()) {
         throw new Error("comment text is required");
       }
@@ -1268,6 +1377,7 @@ export class ProjectStore {
     checkImportParents(b.tasks ?? []);
 
     this.write(who, "ui", () => {
+      this.protectHandoffProject();
       for (const tbl of ["comments", "tasks", "columns", "labels"]) {
         this.db.query(`DELETE FROM ${tbl} WHERE project=?`).run(this.pid);
       }
@@ -1700,6 +1810,7 @@ export class ProjectStore {
     who: string,
     id: string
   ): { task: Task; committed: boolean; commitHash?: string; commitMessage?: string } {
+    this.protectHandoff(id);
     const t = getTask(this.db, this.pid, id);
     const cols = getColumns(this.db, this.pid);
     const doneCol = doneColumn(cols);
@@ -1769,6 +1880,7 @@ export class ProjectStore {
     alreadyUpToDate?: boolean;
     cleanupWarning?: string;
   } {
+    this.protectHandoff(id);
     const st = getSettings(this.db, this.pid);
     if (!st.allowMergeToBase) {
       throw new Error('Chức năng "Được merge vào nhánh gốc" đang tắt trong Cài đặt.');

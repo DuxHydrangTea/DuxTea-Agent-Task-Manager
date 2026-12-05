@@ -18,6 +18,7 @@ import {
 import type { Board, Check, Column, Label, Task } from "../shared/types";
 import type { KanbanDB } from "../store/db";
 import { archived, type ProjectStore } from "../store/store";
+import { HandoffError } from "../store/handoffs";
 import { validateDiagrams } from "./diagrams";
 import { listPlansText, planComments, planText } from "./plans";
 import {
@@ -29,13 +30,16 @@ import {
   CreateManySchema,
   DiagramInputSchema,
   FinishInputSchema,
+  HandoffLeasesSchema,
   IDInputSchema,
   ListInputSchema,
   MoveInputSchema,
   PlanInputSchema,
   PlansInputSchema,
+  PrepareHandoffSchema,
   ProgressInputSchema,
   StartInputSchema,
+  ResumeTaskSchema,
 } from "./schemas";
 
 // ---------- forgiving input resolution ----------
@@ -158,8 +162,11 @@ export function pickNext(
   const doing = colByRole(cols, "in_progress");
   const fin = finishedSet(cols);
   const blocked = openSubs(cols, tasks);
+  const ready = tasks.find((t) => !t.human && t.handoff?.state === "ready" && t.assignee === agent);
+  if (ready) return { best: ready, reason: "handoff ready for you; use resume_task", alts: [] };
 
   for (const t of tasks) {
+    if (t.handoff?.state === "pending") continue;
     if ((blocked.get(t.id)?.length ?? 0) > 0) continue;
     if (
       !t.human &&
@@ -230,6 +237,13 @@ function textResult(text: string) {
 }
 
 function errorResult(err: unknown) {
+  if (err instanceof HandoffError) {
+    return {
+      isError: true,
+      content: [{ type: "text" as const, text: `${err.code}: ${err.message}` }],
+      structuredContent: { code: err.code, message: err.message, current: err.current },
+    };
+  }
   return {
     isError: true,
     content: [{ type: "text" as const, text: (err as Error).message || String(err) }],
@@ -260,6 +274,7 @@ export function createMcpServer(
         "For non-trivial work, attach an implementation plan with set_plan before coding; a human approves it on the board, so build only once get_plan says approved.\n" +
         "Every result includes the task url; share it with the user. Columns and labels accept names in any case; ids accept 12 or KB-12. " +
         "When a task has a worktree path, perform all file edits and test runs inside that worktree directory instead of the main repository root. " +
+        "For a task marked handoff ready, generate a random 32-byte base64url token and call resume_task with the current revision and a request UUID. Include its lease on task writes and use a new requestId for finish_task. Stop filesystem work before prepare_handoff and keep the token private. " +
         "Tasks marked human-only are not yours: they are hidden from list_tasks and read-only. If a call returns permission denied, don't retry; tell the user.",
     }
   );
@@ -288,6 +303,11 @@ export function createMcpServer(
 
   const meta = () => s.meta();
   const idOf = (b: Board, raw: string) => normID(b.settings.prefix, raw);
+  const withLeases = <T>(args: z.infer<typeof HandoffLeasesSchema>, fn: () => T): T => {
+    const b = meta();
+    const leases = new Map((args.leases ?? []).map((lease) => [idOf(b, lease.id), lease]));
+    return s.withHandoffLeases(leases, fn);
+  };
 
   const guard = (b: Board, taskId: string, ...perms: string[]) => {
     if (!b.members.some((m) => m.name === agent)) {
@@ -527,11 +547,13 @@ export function createMcpServer(
       try {
         const b = meta();
         const t = s.task(idOf(b, args.id));
+        guard(b, t.id);
         const all = s.tasks();
         const out: string[] = [line(t, 0), `${link}${t.id}`];
         if (t.link) out.push(`link: ${t.link}`);
         if (t.branch) out.push(`branch: ${t.branch} (base: ${s.resolveParentBranch(t)})`);
         if (t.worktree) out.push(`worktree: ${t.worktree}`);
+        if (t.handoff) out.push(`handoff: ${JSON.stringify(t.handoff)}`);
         if (t.commitMessage) out.push(`commit: ${t.commitMessage}`);
         if (t.plan) out.push(`plan: v${t.planVersion ?? 0} ${t.planStatus} (get_plan to read it)`);
         const parent = all.find((p) => p.id === t.parent);
@@ -563,7 +585,7 @@ export function createMcpServer(
 
   // ---- write tools ----
 
-  const createOne = (b: Board, ti: z.infer<typeof AgentTaskInputSchema>): Task => {
+  const createOne = (b: Board, ti: z.infer<typeof AgentTaskInputSchema>, provision = true): Task => {
     const column = ti.column ? resolveColumn(b.columns, ti.column) : undefined;
     const labels = ti.labels ? resolveLabels(b.labels, ti.labels) : undefined;
     const priority = ti.priority ? ti.priority.trim().toLowerCase() : undefined;
@@ -582,7 +604,7 @@ export function createMcpServer(
       checklist: ti.checklist,
       parent,
     });
-    s.ensureTaskBranch(created);
+    if (provision && (!parent || s.handoffs.get(parent).state === "legacy")) s.ensureTaskBranch(created);
     return created;
   };
 
@@ -591,14 +613,16 @@ export function createMcpServer(
     {
       description:
         "Create a task. Search first (list_tasks q=…) to avoid duplicates. Column and labels accept names in any case; assignee accepts me. Write the description in markdown: goal, approach, acceptance criteria; add a checklist for multi-step work. Pass parent to make it a sub-task of a top-level task (one level deep).",
-      inputSchema: AgentTaskInputSchema,
+      inputSchema: AgentTaskInputSchema.extend(HandoffLeasesSchema.shape),
     },
     (args) => {
       try {
-        const b = meta();
-        guard(b, "", "create");
-        const t = createOne(b, args);
-        return textResult(taskStatus("Created", t, b));
+        return withLeases(args, () => {
+          const b = meta();
+          guard(b, "", "create");
+          const t = createOne(b, args);
+          return textResult(taskStatus("Created", t, b));
+        });
       } catch (err) {
         return errorResult(err);
       }
@@ -609,29 +633,33 @@ export function createMcpServer(
     "create_tasks",
     {
       description:
-        "Create several tasks at once, e.g. when breaking a feature into steps. Each item takes the same fields as create_task. Valid items are created even if others fail; errors are reported per item.",
-      inputSchema: CreateManySchema,
+        "Create several tasks at once. A batch affecting a managed handoff is atomic. Other batches report errors per item.",
+      inputSchema: CreateManySchema.extend(HandoffLeasesSchema.shape),
     },
     (args) => {
       try {
-        const b = meta();
-        guard(b, "", "create");
-        if (args.tasks.length === 0 || args.tasks.length > 50) {
-          throw new Error("pass between 1 and 50 tasks");
-        }
-        const made: string[] = [];
-        const errs: string[] = [];
-        args.tasks.forEach((ti, i) => {
-          try {
-            const t = createOne(b, ti);
-            made.push(`${t.id} ${JSON.stringify(t.title)}`);
-          } catch (err) {
-            errs.push(`task ${i} (${JSON.stringify(ti.title)}): ${(err as Error).message}`);
+        return withLeases(args, () => {
+          const b = meta();
+          guard(b, "", "create");
+          if (args.tasks.length === 0 || args.tasks.length > 50) {
+            throw new Error("pass between 1 and 50 tasks");
           }
+          const made: string[] = [];
+          const errs: string[] = [];
+          const atomic = args.tasks.some((ti) => ti.parent?.trim() && s.handoffs.get(idOf(b, ti.parent)).state !== "legacy");
+          args.tasks.forEach((ti, i) => {
+            try {
+              const t = createOne(b, ti, !atomic);
+              made.push(`${t.id} ${JSON.stringify(t.title)}`);
+            } catch (err) {
+              if (atomic) throw err;
+              errs.push(`task ${i} (${JSON.stringify(ti.title)}): ${(err as Error).message}`);
+            }
+          });
+          let st = `Created ${made.length} task(s): ${made.join(", ")} · ${urlNote}`;
+          if (errs.length > 0) st += `\n${errs.length} failed:\n${errs.join("\n")}`;
+          return textResult(st);
         });
-        let st = `Created ${made.length} task(s): ${made.join(", ")} · ${urlNote}`;
-        if (errs.length > 0) st += `\n${errs.length} failed:\n${errs.join("\n")}`;
-        return textResult(st);
       } catch (err) {
         return errorResult(err);
       }
@@ -643,38 +671,40 @@ export function createMcpServer(
     {
       description:
         "Change task fields. Only the fields you pass change; labels and checklist replace the whole list (use update_progress to tick or add items). Use start_task / finish_task / move_task to change column.",
-      inputSchema: AgentTaskPatchSchema,
+      inputSchema: AgentTaskPatchSchema.extend(HandoffLeasesSchema.shape),
     },
     (args) => {
       try {
-        const b = meta();
-        const tid = idOf(b, args.id);
-        guard(b, tid, "edit");
-        const labels = args.labels ? resolveLabels(b.labels, args.labels) : undefined;
-        const priority =
-          args.priority !== undefined ? args.priority.trim().toLowerCase() : undefined;
-        const assignee =
-          args.assignee !== undefined && args.assignee.toLowerCase() === "me"
-            ? agent
-            : args.assignee;
-        const parent =
-          args.parent !== undefined && args.parent.trim() !== ""
-            ? idOf(b, args.parent)
-            : args.parent;
-        const t = s.updateTask(agent, "mcp", {
-          id: tid,
-          title: args.title,
-          description: args.description,
-          priority,
-          assignee,
-          link: args.link,
-          branch: args.branch,
-          commitMessage: args.commitMessage,
-          labels,
-          checklist: args.checklist,
-          parent,
+        return withLeases(args, () => {
+          const b = meta();
+          const tid = idOf(b, args.id);
+          guard(b, tid, "edit");
+          const labels = args.labels ? resolveLabels(b.labels, args.labels) : undefined;
+          const priority =
+            args.priority !== undefined ? args.priority.trim().toLowerCase() : undefined;
+          const assignee =
+            args.assignee !== undefined && args.assignee.toLowerCase() === "me"
+              ? agent
+              : args.assignee;
+          const parent =
+            args.parent !== undefined && args.parent.trim() !== ""
+              ? idOf(b, args.parent)
+              : args.parent;
+          const t = s.updateTask(agent, "mcp", {
+            id: tid,
+            title: args.title,
+            description: args.description,
+            priority,
+            assignee,
+            link: args.link,
+            branch: args.branch,
+            commitMessage: args.commitMessage,
+            labels,
+            checklist: args.checklist,
+            parent,
+          });
+          return textResult(taskStatus("Updated", t, b));
         });
-        return textResult(taskStatus("Updated", t, b));
       } catch (err) {
         return errorResult(err);
       }
@@ -686,21 +716,23 @@ export function createMcpServer(
     {
       description:
         "Mark one checklist item done (default) or not done. item is its index or (part of) its text.",
-      inputSchema: CheckInputSchema,
+      inputSchema: CheckInputSchema.extend(HandoffLeasesSchema.shape),
     },
     (args) => {
       try {
-        const b = meta();
-        const tid = idOf(b, args.id);
-        guard(b, tid, "edit");
-        const t = s.task(tid);
-        const itemStr = args.item || (args.index !== undefined ? String(args.index) : "");
-        const idx = findItem(t.checklist, itemStr);
-        const cl = t.checklist.map((c, i) =>
-          i === idx ? { ...c, done: args.done ?? true } : c
-        );
-        const updated = s.updateTask(agent, "mcp", { id: tid, checklist: cl });
-        return textResult(taskStatus("Checked", updated, b));
+        return withLeases(args, () => {
+          const b = meta();
+          const tid = idOf(b, args.id);
+          guard(b, tid, "edit");
+          const t = s.task(tid);
+          const itemStr = args.item || (args.index !== undefined ? String(args.index) : "");
+          const idx = findItem(t.checklist, itemStr);
+          const cl = t.checklist.map((c, i) =>
+            i === idx ? { ...c, done: args.done ?? true } : c
+          );
+          const updated = s.updateTask(agent, "mcp", { id: tid, checklist: cl });
+          return textResult(taskStatus("Checked", updated, b));
+        });
       } catch (err) {
         return errorResult(err);
       }
@@ -712,24 +744,56 @@ export function createMcpServer(
     {
       description:
         "Move a task to another column (id or name) or reorder it within one (before = task id).",
-      inputSchema: MoveInputSchema,
+      inputSchema: MoveInputSchema.extend(HandoffLeasesSchema.shape),
     },
     (args) => {
       try {
-        const b = meta();
-        const tid = idOf(b, args.id);
-        const before = args.before ? idOf(b, args.before) : undefined;
-        const colId = resolveColumn(b.columns, args.column);
-        const colIdx = b.columns.findIndex((c) => c.id === colId);
-        const role = colRole(b.columns, colIdx);
-        const perm = role === ROLE_DONE ? "finish" : role === ROLE_CLOSED ? "close" : "move";
-        guard(b, tid, perm);
-        if (perm === "finish") noOpenSubs(tid);
-        const t = s.moveTask(agent, "mcp", { id: tid, column: colId, before });
-        return textResult(taskStatus("Moved", t, b));
+        return withLeases(args, () => {
+          const b = meta();
+          const tid = idOf(b, args.id);
+          const before = args.before ? idOf(b, args.before) : undefined;
+          const colId = resolveColumn(b.columns, args.column);
+          const colIdx = b.columns.findIndex((c) => c.id === colId);
+          const role = colRole(b.columns, colIdx);
+          const perm = role === ROLE_DONE ? "finish" : role === ROLE_CLOSED ? "close" : "move";
+          guard(b, tid, perm);
+          if (perm === "finish") noOpenSubs(tid);
+          const t = s.moveTask(agent, "mcp", { id: tid, column: colId, before });
+          return textResult(taskStatus("Moved", t, b));
+        });
       } catch (err) {
         return errorResult(err);
       }
+    }
+  );
+
+  srv.registerTool(
+    "prepare_handoff",
+    {
+      description: "After stopping edits, record work remaining and request human confirmation of a handoff.",
+      inputSchema: PrepareHandoffSchema,
+    },
+    (args) => {
+      try {
+        const id = idOf(meta(), args.id);
+        const result = s.handoffs.prepare(agent, "mcp", { ...args, id });
+        return { ...textResult(`Handoff pending · ${link}${id}\n${JSON.stringify(result)}`), structuredContent: { ...result } };
+      } catch (err) { return errorResult(err); }
+    }
+  );
+
+  srv.registerTool(
+    "resume_task",
+    {
+      description: "Acquire the ready handoff with a random 32-byte token. Returns worktree (when present), snapshot and current checklist.",
+      inputSchema: ResumeTaskSchema,
+    },
+    (args) => {
+      try {
+        const id = idOf(meta(), args.id);
+        const result = s.handoffs.resume(agent, { ...args, id });
+        return { ...textResult(`Task resumed · ${link}${id}\n${JSON.stringify(result)}`), structuredContent: { ...result } };
+      } catch (err) { return errorResult(err); }
     }
   );
 
@@ -765,37 +829,39 @@ export function createMcpServer(
     {
       description:
         "Report progress on a task in one call: tick checklist items (done = indexes or text), append new items (add), and post a markdown note as a comment.",
-      inputSchema: ProgressInputSchema,
+      inputSchema: ProgressInputSchema.extend(HandoffLeasesSchema.shape),
     },
     (args) => {
       try {
-        const b = meta();
-        const tid = idOf(b, args.id);
-        const doneItems = args.done ?? [];
-        const addItems = args.add ?? [];
-        const note = args.note?.trim() ?? "";
-        const perms: string[] = [];
-        if (doneItems.length + addItems.length > 0) perms.push("edit");
-        if (note) perms.push("comment");
-        if (perms.length === 0) throw new Error("pass a note, done items or new items");
-        guard(b, tid, ...perms);
-        let t = s.task(tid);
-        if (doneItems.length + addItems.length > 0) {
-          const cl = t.checklist.map((c) => ({ ...c }));
-          for (const it of doneItems) {
-            const idx = findItem(cl, it);
-            cl[idx].done = true;
+        return withLeases(args, () => {
+          const b = meta();
+          const tid = idOf(b, args.id);
+          const doneItems = args.done ?? [];
+          const addItems = args.add ?? [];
+          const note = args.note?.trim() ?? "";
+          const perms: string[] = [];
+          if (doneItems.length + addItems.length > 0) perms.push("edit");
+          if (note) perms.push("comment");
+          if (perms.length === 0) throw new Error("pass a note, done items or new items");
+          guard(b, tid, ...perms);
+          let t = s.task(tid);
+          if (doneItems.length + addItems.length > 0) {
+            const cl = t.checklist.map((c) => ({ ...c }));
+            for (const it of doneItems) {
+              const idx = findItem(cl, it);
+              cl[idx].done = true;
+            }
+            for (const rawAdd of addItems) {
+              const trimmed = rawAdd.trim();
+              if (trimmed) cl.push({ text: trimmed, done: false });
+            }
+            t = s.updateTask(agent, "mcp", { id: t.id, checklist: cl });
           }
-          for (const rawAdd of addItems) {
-            const trimmed = rawAdd.trim();
-            if (trimmed) cl.push({ text: trimmed, done: false });
+          if (note) {
+            s.addComment(agent, "mcp", { id: t.id, text: args.note! });
           }
-          t = s.updateTask(agent, "mcp", { id: t.id, checklist: cl });
-        }
-        if (note) {
-          s.addComment(agent, "mcp", { id: t.id, text: args.note! });
-        }
-        return textResult(taskStatus("Progress on", t, b));
+          return textResult(taskStatus("Progress on", t, b));
+        });
       } catch (err) {
         return errorResult(err);
       }
@@ -807,47 +873,60 @@ export function createMcpServer(
     {
       description:
         "Hand finished work back: posts your summary (what changed, how it was verified), sets the PR link, and moves the task to review (or to the done column when done=true and you have the finish permission).",
-      inputSchema: FinishInputSchema,
+      inputSchema: FinishInputSchema.extend(HandoffLeasesSchema.shape),
     },
     (args) => {
       try {
-        const b = meta();
-        const tid = idOf(b, args.id);
-        if (!args.summary.trim()) {
-          throw new Error("summary is required: what changed and how it was verified");
-        }
-        const reviewCol = colByRole(b.columns, "review");
-        let target = reviewCol;
-        let perms = ["move", "comment"];
-        if (args.done || !reviewCol) {
-          target = doneColumn(b.columns);
-          perms = ["finish", "comment"];
-        }
-        if (args.link || args.commitMessage) perms.push("edit");
-        noOpenSubs(tid);
-        try {
-          guard(b, tid, ...perms);
-        } catch (err) {
-          if (!reviewCol && !args.done) {
-            throw new Error(
-              `${(err as Error).message}; this board has no review column, so finishing means moving to ${target?.name ?? "done"}`
-            );
+        return withLeases(args, () => {
+          const b = meta();
+          const tid = idOf(b, args.id);
+          if (!args.summary.trim()) {
+            throw new Error("summary is required: what changed and how it was verified");
           }
-          throw err;
-        }
-        let t = s.task(tid);
-        if (args.link || args.commitMessage) {
-          t = s.updateTask(agent, "mcp", {
-            id: t.id,
-            ...(args.link ? { link: args.link } : {}),
-            ...(args.commitMessage ? { commitMessage: args.commitMessage } : {}),
-          });
-        }
-        s.addComment(agent, "mcp", { id: t.id, text: args.summary });
-        if (target && t.column !== target.id) {
-          t = s.moveTask(agent, "mcp", { id: t.id, column: target.id });
-        }
-        return textResult(taskStatus("Finished", t, b));
+          const reviewCol = colByRole(b.columns, "review");
+          let target = reviewCol;
+          let perms = ["move", "comment"];
+          if (args.done || !reviewCol) {
+            target = doneColumn(b.columns);
+            perms = ["finish", "comment"];
+          }
+          if (args.link || args.commitMessage) perms.push("edit");
+          noOpenSubs(tid);
+          try {
+            guard(b, tid, ...perms);
+          } catch (err) {
+            if (!reviewCol && !args.done) {
+              throw new Error(
+                `${(err as Error).message}; this board has no review column, so finishing means moving to ${target?.name ?? "done"}`
+              );
+            }
+            throw err;
+          }
+          let t = s.task(tid);
+          if (t.handoff) {
+            const lease = args.leases?.find((candidate) => idOf(b, candidate.id) === tid);
+            if (!args.requestId || !lease || !target) {
+              throw new HandoffError("INVALID_INPUT", "Hoàn thành task bàn giao cần mã phiên, request ID và cột đích.");
+            }
+            const column = target.id;
+            const result = s.handoffs.finish(agent, { ...lease, id: tid, requestId: args.requestId },
+              [column, args.summary, args.link, args.commitMessage],
+              () => s.finishHandoffTask(agent, tid, column, args.summary, args.link, args.commitMessage));
+            return { ...textResult(taskStatus("Finished", s.task(tid), b)), structuredContent: { ...result } };
+          }
+          if (args.link || args.commitMessage) {
+            t = s.updateTask(agent, "mcp", {
+              id: t.id,
+              ...(args.link ? { link: args.link } : {}),
+              ...(args.commitMessage ? { commitMessage: args.commitMessage } : {}),
+            });
+          }
+          s.addComment(agent, "mcp", { id: t.id, text: args.summary });
+          if (target && t.column !== target.id) {
+            t = s.moveTask(agent, "mcp", { id: t.id, column: target.id });
+          }
+          return textResult(taskStatus("Finished", t, b));
+        });
       } catch (err) {
         return errorResult(err);
       }
@@ -859,28 +938,30 @@ export function createMcpServer(
     {
       description:
         "Close a task that won't be done (duplicate, obsolete, out of scope, won't fix): posts your reason as a comment and moves it to the closed column (Not planned on new boards). Not for finished work; use finish_task for that. Needs the close permission.",
-      inputSchema: CloseInputSchema,
+      inputSchema: CloseInputSchema.extend(HandoffLeasesSchema.shape),
     },
     (args) => {
       try {
-        const b = meta();
-        const tid = idOf(b, args.id);
-        if (!args.reason.trim()) {
-          throw new Error("reason is required: why this task won't be done");
-        }
-        const target = b.columns.find((c) => c.role === ROLE_CLOSED);
-        if (!target) {
-          throw new Error(
-            "this board has no closed column; a human can set a column's role to Not planned in Settings → Columns"
-          );
-        }
-        guard(b, tid, "close", "comment");
-        let t = s.task(tid);
-        s.addComment(agent, "mcp", { id: t.id, text: `Not planned: ${args.reason}` });
-        if (t.column !== target.id) {
-          t = s.moveTask(agent, "mcp", { id: t.id, column: target.id });
-        }
-        return textResult(taskStatus("Closed", t, b));
+        return withLeases(args, () => {
+          const b = meta();
+          const tid = idOf(b, args.id);
+          if (!args.reason.trim()) {
+            throw new Error("reason is required: why this task won't be done");
+          }
+          const target = b.columns.find((c) => c.role === ROLE_CLOSED);
+          if (!target) {
+            throw new Error(
+              "this board has no closed column; a human can set a column's role to Not planned in Settings → Columns"
+            );
+          }
+          guard(b, tid, "close", "comment");
+          let t = s.task(tid);
+          s.addComment(agent, "mcp", { id: t.id, text: `Not planned: ${args.reason}` });
+          if (t.column !== target.id) {
+            t = s.moveTask(agent, "mcp", { id: t.id, column: target.id });
+          }
+          return textResult(taskStatus("Closed", t, b));
+        });
       } catch (err) {
         return errorResult(err);
       }
@@ -892,19 +973,21 @@ export function createMcpServer(
     {
       description:
         "Add a markdown comment to a task: progress notes, questions for the user, findings. Code blocks, mermaid and svg render in the UI. reply_to answers a comment (one level of threads), e.g. a reviewer's comment on a passage of the plan.",
-      inputSchema: CommentToolInputSchema,
+      inputSchema: CommentToolInputSchema.extend(HandoffLeasesSchema.shape),
     },
     (args) => {
       try {
-        const b = meta();
-        const tid = idOf(b, args.id);
-        guard(b, tid, "comment");
-        const c = s.addComment(agent, "mcp", {
-          id: tid,
-          text: args.text,
-          reply_to: args.reply_to,
+        return withLeases(args, () => {
+          const b = meta();
+          const tid = idOf(b, args.id);
+          guard(b, tid, "comment");
+          const c = s.addComment(agent, "mcp", {
+            id: tid,
+            text: args.text,
+            reply_to: args.reply_to,
+          });
+          return textResult(`Commented on ${tid} (#${c.id}) · ${link}${tid}`);
         });
-        return textResult(`Commented on ${tid} (#${c.id}) · ${link}${tid}`);
       } catch (err) {
         return errorResult(err);
       }
@@ -965,27 +1048,29 @@ export function createMcpServer(
     {
       description:
         "Attach or revise a task's implementation plan, or change its status. A plan is markdown/MDX (mermaid and code blocks render on the board) or an html-plan-report page (.plan/<task>.plan.html; shown as a page). Pass path to the file in the project (preferred) or body. A new or changed plan becomes a new version with status awaiting: a human reviews and approves it on the board; check get_plan before building. Front matter status: is honoured. Needs the edit permission.",
-      inputSchema: PlanInputSchema,
+      inputSchema: PlanInputSchema.extend(HandoffLeasesSchema.shape),
     },
     (args) => {
       try {
-        const b = meta();
-        const tid = idOf(b, args.id);
-        guard(b, tid, "edit");
-        const t = s.setPlan(agent, "mcp", {
-          id: tid,
-          path: args.path,
-          body: args.body,
-          status: args.status,
+        return withLeases(args, () => {
+          const b = meta();
+          const tid = idOf(b, args.id);
+          guard(b, tid, "edit");
+          const t = s.setPlan(agent, "mcp", {
+            id: tid,
+            path: args.path,
+            body: args.body,
+            status: args.status,
+          });
+          if (!t.plan) {
+            return textResult(`Removed the plan of ${t.id} · ${link}${t.id}`);
+          }
+          let out = `Plan of ${t.id} is v${t.planVersion ?? 0} ${t.planStatus ?? ""} · ${link}${t.id}`;
+          if (t.planPath) {
+            out += ` · file ${t.planPath} (kept in sync: edit it and the board gets a new version)`;
+          }
+          return textResult(out);
         });
-        if (!t.plan) {
-          return textResult(`Removed the plan of ${t.id} · ${link}${t.id}`);
-        }
-        let out = `Plan of ${t.id} is v${t.planVersion ?? 0} ${t.planStatus ?? ""} · ${link}${t.id}`;
-        if (t.planPath) {
-          out += ` · file ${t.planPath} (kept in sync: edit it and the board gets a new version)`;
-        }
-        return textResult(out);
       } catch (err) {
         return errorResult(err);
       }
@@ -1018,16 +1103,18 @@ export function createMcpServer(
     "delete_task",
     {
       description: "Permanently delete a task and its comments. Only when the user explicitly asks.",
-      inputSchema: IDInputSchema,
+      inputSchema: IDInputSchema.extend(HandoffLeasesSchema.shape),
       annotations: { destructiveHint: true },
     },
     (args) => {
       try {
-        const b = meta();
-        const tid = idOf(b, args.id);
-        guard(b, tid, "delete");
-        s.deleteTask(agent, "mcp", tid);
-        return textResult(`Deleted ${tid}`);
+        return withLeases(args, () => {
+          const b = meta();
+          const tid = idOf(b, args.id);
+          guard(b, tid, "delete");
+          s.deleteTask(agent, "mcp", tid);
+          return textResult(`Deleted ${tid}`);
+        });
       } catch (err) {
         return errorResult(err);
       }

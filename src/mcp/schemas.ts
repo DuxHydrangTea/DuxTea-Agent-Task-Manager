@@ -2,6 +2,32 @@ import { z } from "zod";
 
 export const AgentPrioritySchema = z.enum(["", "urgent", "high", "medium", "low"]);
 
+export const HandoffLeasesSchema = z.object({
+  leases: z.array(z.object({
+    id: z.string(),
+    expectedRevision: z.number().int().nonnegative(),
+    token: z.string().length(43),
+  })).max(100).optional().describe("One lease per affected task after resume_task"),
+});
+
+const handoffRequest = {
+  id: z.string(),
+  expectedRevision: z.number().int().nonnegative(),
+  requestId: z.string().uuid(),
+};
+
+export const PrepareHandoffSchema = z.object({
+  ...handoffRequest,
+  note: z.string(),
+  target: z.string().optional(),
+  token: z.string().length(43).optional(),
+});
+
+export const ResumeTaskSchema = z.object({
+  ...handoffRequest,
+  token: z.string().length(43).describe("Client-generated random 32-byte base64url capability"),
+});
+
 export const AgentTaskInputSchema = z.object({
   title: z.string().describe("short task title"),
   column: z
@@ -99,6 +125,7 @@ export const ProgressInputSchema = z.object({
 });
 
 export const FinishInputSchema = z.object({
+  requestId: z.string().uuid().optional().describe("Required for an active handoff"),
   id: z.string().describe("task id"),
   summary: z.string().describe("markdown: what changed and how it was verified"),
   commitMessage: z.string().optional().describe("git commit message for this completed task"),

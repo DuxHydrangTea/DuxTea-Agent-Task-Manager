@@ -12,6 +12,7 @@ import type { Column, Event, Project, SearchHit, Settings, Task } from "../share
 import { linkPlanFilesForProject, refreshPlansForProject } from "./plans";
 import { ProjectStore, checkRoles, getColumns, getMembers, insertColumn, putMeta } from "./store";
 import { exportTicketsSafe } from "./ticketexport";
+import { HandoffError } from "./handoffs";
 
 const SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
@@ -403,6 +404,7 @@ export class KanbanDB {
 
   removeProject(id: string): void {
     this.write(() => {
+      if (this.project(id).hasOpenHandoffs()) throw new HandoffError("CONFLICT", "Dự án có task đang bàn giao hoặc giữ phiên.");
       const row = this.db.query(`SELECT count(*) AS n FROM projects`).get() as { n: number };
       if (row.n <= 1) {
         throw new Error("can't remove the last project");

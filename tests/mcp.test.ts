@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -180,6 +181,62 @@ async function mcpRpc(
 }
 
 describe("MCP Streamable HTTP endpoint", () => {
+  test("only the acquired handoff lease can edit, finish or create related work", async () => {
+    const db = KanbanDB.open(":memory:", "me");
+    try {
+      db.addProject("Demo", "");
+      const store = db.project("demo");
+      store.joinAgent("alpha");
+      store.joinAgent("beta");
+      const task = store.createTask("me", "ui", { title: "Transfer via MCP", column: "doing", assignee: "alpha", checklist: ["One"] });
+      const app = createApp(db);
+      const call = (agent: string, name: string, args: object) => mcpRpc(
+        app, `http://127.0.0.1:7777/mcp?agent=${agent}&project=demo`, "tools/call", { name, arguments: args },
+      );
+      const request = (expectedRevision: number) => ({ id: task.id, expectedRevision, requestId: randomUUID() });
+      const opening = await call("alpha", "prepare_handoff", { ...request(0), note: "Finish checklist", target: "beta" });
+      expect(opening.result?.content?.[0].text).toContain("Handoff pending");
+
+      const attempts: Array<[string, object]> = [
+        ["update_task", { id: task.id, title: "Editing" }],
+        ["check_item", { id: task.id, item: "0" }],
+        ["update_progress", { id: task.id, done: ["0"], note: "bad" }],
+        ["add_comment", { id: task.id, text: "bad" }],
+        ["set_plan", { id: task.id, body: "bad" }],
+        ["start_task", { id: task.id }],
+        ["move_task", { id: task.id, column: "review" }],
+        ["close_task", { id: task.id, reason: "bad" }],
+        ["finish_task", { id: task.id, summary: "bad" }],
+        ["create_task", { parent: task.id, title: "bad" }],
+        ["create_tasks", { tasks: [{ title: "Would roll back" }, { title: "bad", parent: task.id }] }],
+        ["delete_task", { id: task.id }],
+      ];
+      const before = store.task(task.id);
+      for (const [name, args] of attempts) expect((await call("alpha", name, args)).result?.isError).toBe(true);
+      expect(store.tasks()).toHaveLength(1);
+      expect(store.task(task.id)).toEqual(before);
+
+      store.handoffs.confirm("me", { ...request(1), stopped: true, target: "beta" });
+      expect((await call("beta", "next_task", {})).result?.content?.[0].text).toContain("resume_task");
+      const token = randomBytes(32).toString("base64url");
+      expect((await call("beta", "resume_task", { ...request(2), token })).result?.content?.[0].text).toContain("Task resumed");
+      const leases = [{ id: task.id, expectedRevision: 3, token }];
+      expect((await call("alpha", "update_progress", { id: task.id, done: ["0"], leases })).result?.isError).toBe(true);
+      expect((await call("beta", "update_progress", { id: task.id, done: ["0"], leases })).result?.isError).toBeUndefined();
+      expect(store.task(task.id).checklist[0].done).toBe(true);
+      const finish = { id: task.id, leases, requestId: randomUUID(), summary: "Checked the work" };
+      expect((await call("beta", "finish_task", finish)).result?.content?.[0].text).toContain("Finished");
+      expect((await call("beta", "finish_task", finish)).result?.content?.[0].text).toContain("Finished");
+      const done = store.task(task.id);
+      expect(done.column).toBe("review");
+      expect(done.handoff?.state).toBe("inactive");
+      expect(done.comments.map((comment) => comment.text)).toEqual(["Checked the work"]);
+      expect(JSON.stringify(store.board())).not.toContain(token);
+    } finally {
+      db.close();
+    }
+  });
+
   test("board diagnostics distinguish health, MCP handshake, and tool discovery", async () => {
     const db = KanbanDB.open(":memory:", "me");
     try {
