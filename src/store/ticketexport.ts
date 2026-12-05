@@ -100,10 +100,12 @@ export function syncTicketFiles(db: KanbanDB, pid: string): void {
   }
 }
 
-export function exportTicketsSafe(db: KanbanDB, pid: string): void {
+export function exportTicketsSafe(db: KanbanDB, pid: string): boolean {
   try {
     syncTicketFiles(db, pid);
+    return true;
   } catch (err) {
     console.error(`ticket files (${pid}): ${(err as Error).message}`);
+    return false;
   }
 }

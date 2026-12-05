@@ -59,7 +59,15 @@ export class Lifecycle {
       "SELECT fingerprint,state,result FROM code_mode_lifecycle WHERE pid=? AND agent=? AND request_id=?").get(...params);
     if (prior) {
       if (prior.fingerprint !== fingerprint) throw new CodeModeError("CONFLICT", 409, "Request ID is already in use.");
-      if (prior.state === "applied" && prior.result) return JSON.parse(prior.result);
+      if (prior.state === "applied" && prior.result) {
+        const result = JSON.parse(prior.result) as Reply & { revision?: number; handoff?: { revision: number } };
+        const revision = result.revision ?? result.handoff?.revision;
+        if (revision !== undefined && store.handoffs.get(id).revision !== revision) {
+          throw new CodeModeError("CONFLICT", 409, "The handoff session has changed since this request.");
+        }
+        if (input.action === "resume") guard(board, id, "edit");
+        return result;
+      }
       if (prior.state === "failed" && prior.result) {
         const fail = JSON.parse(prior.result);
         throw new CodeModeError(fail.code, fail.status, fail.message);
@@ -105,7 +113,11 @@ export class Lifecycle {
       const persisted = this.kdb.db.query<{ state: string; result: string | null }, [string, string, string]>(
         "SELECT state,result FROM code_mode_lifecycle WHERE pid=? AND agent=? AND request_id=?").get(...params);
       if (persisted?.state === "applied" && persisted.result) return JSON.parse(persisted.result);
-      save("failed", { code: failure.code, status: failure.status, message: failure.message });
+      if (failure.code === "RETRYABLE") {
+        this.kdb.db.query("DELETE FROM code_mode_lifecycle WHERE pid=? AND agent=? AND request_id=?").run(...params);
+      } else {
+        save("failed", { code: failure.code, status: failure.status, message: failure.message });
+      }
       throw failure;
     }
   }

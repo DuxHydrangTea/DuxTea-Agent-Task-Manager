@@ -59,6 +59,7 @@ const ACTION_MAP_VI: Record<string, string> = {
   updated: "đã cập nhật",
   edited: "đã sửa",
   commented: "đã bình luận",
+  code_mode_applied: "đã duyệt và áp dụng đề xuất cho",
   "commented on": "đã bình luận",
   "joined as an agent": "đã tham gia với vai trò agent",
   merged: "đã merge",

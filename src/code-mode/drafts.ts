@@ -118,8 +118,9 @@ export class Drafts {
   }
 
   list(pid: string) {
-    return this.kdb.db.query<ProposalRow, [string]>("SELECT * FROM code_mode_proposals WHERE pid=? ORDER BY rowid DESC LIMIT 25")
-      .all(pid).map((row) => this.view(row));
+    return this.kdb.db.query<ProposalRow, [string, number]>(`SELECT * FROM code_mode_proposals WHERE pid=?
+      ORDER BY (state='pending' AND expires>?) DESC, rowid DESC LIMIT 25`)
+      .all(pid, Date.now()).map((row) => this.view(row));
   }
 
   decide(pid: string, id: string, operator: string, input: { requestId: string; version: number; decision: "approve" | "reject" },
@@ -130,6 +131,7 @@ export class Drafts {
       if (!row) throw new CodeModeError("NOT_FOUND", 404, "Proposal unavailable.");
       return row;
     };
+    let warning: string | undefined;
     try {
       this.kdb.atomic(() => {
         const row = result();
@@ -168,7 +170,7 @@ export class Drafts {
         }
         this.kdb.db.query("UPDATE code_mode_proposals SET state=?,decision=?,request_id=?,operator=?,tasks=? WHERE id=?")
           .run(state, input.decision, input.requestId, operator, JSON.stringify([...taskIds]), id);
-      });
+      }, () => { warning = "Board updated. Retry syncing the project files."; });
     } catch (error) {
       if (error instanceof CodeModeError) throw error;
       const row = result();
@@ -179,7 +181,7 @@ export class Drafts {
     }
     const row = result();
     if (row.state === "stale") throw new CodeModeError("STALE_PROPOSAL", 409, "Board changed since this proposal was created.");
-    return this.view(row);
+    return { ...this.view(row), ...(warning ? { warning } : {}) };
   }
 }
 

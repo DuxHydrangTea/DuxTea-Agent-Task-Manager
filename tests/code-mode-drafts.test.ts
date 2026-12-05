@@ -47,5 +47,19 @@ test("draft proposals are inert until approved, audited, replayable, and invalid
     expect(invalid).toMatchObject({ status: "failed", error: { code: "INVALID_REQUEST" } });
     expect(invalid.proposalId).toBeUndefined();
     expect(store.tasks()).toHaveLength(2);
+
+    const rollback = await run(`() => {
+      kanban.draft.patchTask({ id: "${existing.id}", title: "Rolled back" });
+      kanban.draft.createTask({ title: "Fail on insert" });
+      return null;
+    }`);
+    expect(rollback.status).toBe("succeeded");
+    db.db.exec(`CREATE TRIGGER test_fail_create BEFORE INSERT ON tasks BEGIN
+      SELECT RAISE(ABORT, 'injected failure');
+    END`);
+    expect(() => decide(rollback.proposalId!, { ...input, requestId: randomUUID() })).toThrow("No proposal changes were applied");
+    expect(store.task(existing.id).title).toBe("Changed");
+    expect(store.tasks()).toHaveLength(2);
+    expect(service.drafts.list(project.id)[0]?.status).toBe("pending");
   } finally { db.close(); }
 });

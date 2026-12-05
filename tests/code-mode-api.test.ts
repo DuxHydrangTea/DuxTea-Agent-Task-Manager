@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { createApp } from "../src/server/app";
 import { KanbanDB } from "../src/store/db";
+import { CodeMode } from "../src/code-mode/service";
 
 test("Code Mode pairs once, scopes reads by credential, and replays only identical requests", async () => {
   const db = KanbanDB.open(":memory:", "operator");
@@ -52,4 +53,44 @@ test("Code Mode pairs once, scopes reads by credential, and replays only identic
   } finally {
     db.close();
   }
+});
+
+test("Code Mode releases its active slot after cancellation and invalidates credentials across project deletion", async () => {
+  const db = KanbanDB.open(":memory:", "operator");
+  try {
+    const project = db.addProject("Run recovery");
+    db.addProject("Keep");
+    db.project(project.id).joinAgent("codex");
+    const service = new CodeMode(db);
+    service.setSettings(project.id, true);
+    const { id, token } = service.issue(project.id, "codex", ["read"], 10);
+    const credential = service.check(id, project.id, "read");
+    const input = { requestId: randomUUID(), mode: "read", sdkVersion: "1", code: "() => { for (;;) {} }" };
+    const active = service.run(credential, input);
+    const accepted = await service.run(credential, input);
+    expect(accepted.status).toBe("running");
+    await expect(service.run(credential, { ...input, requestId: randomUUID() })).rejects
+      .toMatchObject({ code: "LIMIT_EXCEEDED" });
+    service.cancel(accepted.runId, credential);
+    expect((await active).status).toBe("canceled");
+    const next = await service.run(credential, { ...input, requestId: randomUUID(), code: "() => 4" });
+    expect(next).toMatchObject({ status: "succeeded", result: 4 });
+
+    db.db.query("UPDATE code_mode_runs SET state='running' WHERE id=?").run(accepted.runId);
+    const recovered = new CodeMode(db);
+    expect(recovered.get(accepted.runId, project.id)).toMatchObject({ status: "failed", error: { code: "RUNNER_UNAVAILABLE" } });
+    expect(recovered.get(next.runId, project.id)).toEqual(next);
+
+    db.db.query("UPDATE code_mode_credentials SET expires=0 WHERE id=?").run(id);
+    expect(() => recovered.check(id, project.id)).toThrow("Credential expired or revoked");
+    const remaining = recovered.issue(project.id, "codex", ["read"], 10);
+    db.removeProject(project.id);
+    const recreated = db.addProject("Run recovery");
+    expect(recreated.id).toBe(project.id);
+    recovered.setSettings(recreated.id, true);
+    for (const value of [token, remaining.token]) {
+      const request = new Request("http://localhost/mcp/code", { headers: { authorization: `Bearer ${value}` } });
+      expect(() => recovered.authorize(request)).toThrow("A Code Mode credential is required");
+    }
+  } finally { db.close(); }
 });

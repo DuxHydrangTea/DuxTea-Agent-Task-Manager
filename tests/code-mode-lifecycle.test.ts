@@ -36,7 +36,8 @@ test("Code Mode lifecycle uses operator confirmation and the existing handoff le
     const token = secret();
     expect((await command({ action: "resume", expectedRevision: 1, token }, beta)).status).toBe(409);
     store.handoffs.confirm("operator", { id: task.id, expectedRevision: 1, requestId: randomUUID(), target: "beta", stopped: true });
-    const active = await (await command({ action: "resume", expectedRevision: 2, token }, beta)).json();
+    const resume = { action: "resume", expectedRevision: 2, token, requestId: randomUUID() };
+    const active = await (await command(resume, beta)).json();
     expect(active).toMatchObject({ state: "active", revision: 3 });
     expect(JSON.stringify(active)).not.toContain(token);
     expect((await command({ action: "finish", summary: "Complete" }, beta)).status).toBe(400);
@@ -45,6 +46,7 @@ test("Code Mode lifecycle uses operator confirmation and the existing handoff le
     const finished = await (await command(finish, beta)).json();
     expect(finished).toMatchObject({ column: "review", commitMessage: "Finish task", handoff: { state: "inactive" } });
     expect(await (await command(finish, beta)).json()).toEqual(finished);
+    expect((await command(resume, beta)).status).toBe(409);
     expect(JSON.stringify(db.db.query("SELECT * FROM code_mode_lifecycle").all())).not.toContain(token);
   } finally { db.close(); }
 });

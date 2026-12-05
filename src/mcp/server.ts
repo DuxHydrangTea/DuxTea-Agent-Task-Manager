@@ -1103,6 +1103,10 @@ export function createMcpServer(
   return srv;
 }
 
+export function legacyMcpProject(db: KanbanDB, defaultProject: string, url: URL) {
+  return url.searchParams.get("project") || defaultProject || db.projects()[0]?.id || "";
+}
+
 export async function handleMcpRequest(
   db: KanbanDB,
   defaultProject: string,
@@ -1120,7 +1124,7 @@ export async function handleMcpRequest(
   const url = new URL(req.url);
   const rawAgent = (url.searchParams.get("agent") ?? "").toLowerCase();
   const agent = NAME_RE.test(rawAgent) ? rawAgent : "agent";
-  const pid = url.searchParams.get("project") || defaultProject || db.projects()[0]?.id || "";
+  const pid = legacyMcpProject(db, defaultProject, url);
 
   let store: ProjectStore;
   try {

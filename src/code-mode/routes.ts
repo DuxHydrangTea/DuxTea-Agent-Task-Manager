@@ -67,6 +67,17 @@ export function mountCodeMode(parent: Hono, service: CodeMode) {
     const input = parse(settingsSchema, await body(c));
     return c.json(service.setSettings(pid, input.enabled, input.exclusive));
   });
+  app.post(`${root}/runner-check`, async (c) => {
+    origin(c);
+    service.authorizeOperator(c.req.raw, c.req.param("pid"));
+    return c.json(await service.checkRunner());
+  });
+  app.post(`${root}/sync-files`, (c) => {
+    origin(c);
+    const pid = c.req.param("pid");
+    service.authorizeOperator(c.req.raw, pid);
+    return c.json({ ok: service.kdb.reconcile(pid) });
+  });
   app.post(`${root}/credentials`, async (c) => {
     const pid = c.req.param("pid");
     origin(c);
@@ -107,8 +118,13 @@ export function mountCodeMode(parent: Hono, service: CodeMode) {
   });
   app.get(`${root}/runs/:id`, (c) => {
     const pid = c.req.param("pid");
-    const credential = service.authorize(c.req.raw, pid);
-    return c.json(service.get(c.req.param("id"), pid, credential.agent));
+    let agent: string | undefined;
+    try { agent = service.authorize(c.req.raw, pid).agent; }
+    catch (error) {
+      try { service.authorizeOperator(c.req.raw, pid); }
+      catch { throw error; }
+    }
+    return c.json(service.get(c.req.param("id"), pid, agent));
   });
   app.post(`${root}/runs/:id/cancel`, (c) => {
     const credential = service.authorize(c.req.raw, c.req.param("pid"));

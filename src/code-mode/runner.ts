@@ -62,6 +62,7 @@ export async function runCode(
         encode(value, RUNNER_LIMITS.result);
         reply = { type: "reply", ok: true, value };
       } catch (error) {
+        if (error instanceof RunError && error.code === "LIMIT_EXCEEDED") throw error;
         reply = { type: "reply", ok: false, message: error instanceof RunError ? error.message : "Capability call failed." };
       }
       controller.signal.throwIfAborted();

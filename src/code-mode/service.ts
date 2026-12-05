@@ -49,6 +49,13 @@ export class CodeMode {
       .run(JSON.stringify({ code: "RUNNER_UNAVAILABLE", message: "Server restarted." }));
     this.drafts = new Drafts(kdb);
     this.lifecycle = new Lifecycle(kdb);
+    kdb.db.exec(`CREATE TRIGGER IF NOT EXISTS code_mode_remove_project AFTER DELETE ON projects BEGIN
+      DELETE FROM code_mode_projects WHERE pid=OLD.id;
+      DELETE FROM code_mode_credentials WHERE pid=OLD.id;
+      DELETE FROM code_mode_runs WHERE pid=OLD.id;
+      DELETE FROM code_mode_proposals WHERE pid=OLD.id;
+      DELETE FROM code_mode_lifecycle WHERE pid=OLD.id;
+    END`);
   }
 
   settings(pid: string) {
@@ -57,7 +64,7 @@ export class CodeMode {
     return { enabled: !!row?.enabled, exclusive: !!row?.exclusive };
   }
 
-  setSettings(pid: string, enabled: boolean, exclusive = false) {
+  setSettings(pid: string, enabled: boolean, exclusive = this.settings(pid).exclusive) {
     this.kdb.project(pid).meta();
     this.kdb.db.query(`INSERT INTO code_mode_projects(pid,enabled,exclusive) VALUES(?,?,?)
       ON CONFLICT(pid) DO UPDATE SET enabled=excluded.enabled,exclusive=excluded.exclusive`)
@@ -138,7 +145,7 @@ export class CodeMode {
     const entries: Array<[string, z.ZodType]> = Object.entries(readCapabilities).map(([name, capability]) => [name, capability.schema]);
     if (credential.scopes.includes("draft")) entries.push(...Object.entries(draftSchemas));
     const all = entries
-      .filter(([key]) => !name || key.includes(name))
+      .filter(([key]) => !name || `kanban.${key}`.includes(name))
       .map(([name, schema]) => ({ name: `kanban.${name}`, inputSchema: z.toJSONSchema(schema, { io: "input" }) }));
     return { sdkVersion, items: all.slice(offset, offset + limit), nextOffset: offset + limit < all.length ? offset + limit : null };
   }
@@ -240,5 +247,11 @@ export class CodeMode {
 
   recentRuns(pid: string) {
     return this.kdb.db.query("SELECT id,agent,state,calls,duration,used,created,error FROM code_mode_runs WHERE pid=? ORDER BY rowid DESC LIMIT 25").all(pid);
+  }
+
+  async checkRunner() {
+    const result = await runCode("() => true", [], () => null);
+    if (result !== true) throw new CodeModeError("RUNNER_UNAVAILABLE", 503, "Runner returned an unexpected result.");
+    return { ok: true };
   }
 }

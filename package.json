@@ -14,7 +14,8 @@
     "typecheck": "tsc --noEmit",
     "test": "bun test",
     "test:handoff:browser": "bun run build:web && bun run scripts/test-handoff-browser.ts",
-    "test:activity:browser": "bun run build:web && bun run scripts/test-activity-browser.ts"
+    "test:activity:browser": "bun run build:web && bun run scripts/test-activity-browser.ts",
+    "test:code-mode:browser": "bun run build:web && bun run scripts/test-code-mode-browser.ts"
   },
   "dependencies": {
     "@fontsource/jetbrains-mono": "^5.3.0",
