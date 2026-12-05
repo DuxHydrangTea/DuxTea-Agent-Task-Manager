@@ -1,0 +1,55 @@
+import { expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { createApp } from "../src/server/app";
+import { KanbanDB } from "../src/store/db";
+
+test("Code Mode pairs once, scopes reads by credential, and replays only identical requests", async () => {
+  const db = KanbanDB.open(":memory:", "operator");
+  try {
+    const project = db.addProject("Alpha", "");
+    const other = db.addProject("Beta", "");
+    const store = db.project(project.id);
+    store.joinAgent("codex");
+    store.createTask("operator", "ui", { title: "Public" });
+    store.createTask("operator", "ui", { title: "Private", human: true });
+    const app = createApp(db, { pairingCode: "one-time" });
+    const route = `/api/p/${project.id}/code-mode`;
+    const request = (url: string, value?: unknown, token?: string, origin = "http://localhost") =>
+      app.request(`http://localhost${url}`, {
+        method: value === undefined ? "GET" : "POST",
+        headers: { "content-type": "application/json", origin, ...(token ? { authorization: `Bearer ${token}` } : {}) },
+        body: value === undefined ? undefined : JSON.stringify(value),
+      });
+    expect((await request(`${route}/pair`, { code: "one-time" }, undefined, "http://example.test")).status).toBe(403);
+    const pair = await request(`${route}/pair`, { code: "one-time" });
+    expect(pair.status).toBe(200);
+    const operator = (await pair.json()).token;
+    expect((await request(`${route}/pair`, { code: "one-time" })).status).toBe(401);
+    expect((await request(`${route}/settings`, { enabled: true }, operator)).status).toBe(200);
+    const issued = await request(`${route}/credentials`, { agent: "codex", scopes: ["read"], ttlMinutes: 10 }, operator);
+    expect(issued.status).toBe(201);
+    const { token, id } = await issued.json();
+    expect((await request(`/api/p/${other.id}/code-mode/capabilities`, undefined, token)).status).toBe(403);
+    const catalog = await request(`${route}/capabilities?name=tasks&limit=1`, undefined, token);
+    expect(await catalog.json()).toMatchObject({ sdkVersion: "1", items: [{ name: "kanban.tasks.list" }], nextOffset: 1 });
+    const payload = { requestId: randomUUID(), sdkVersion: "1", mode: "read", code: "() => kanban.tasks.list()" };
+    const first = await request(`${route}/runs`, payload, token);
+    expect(first.status).toBe(200);
+    const run = await first.json();
+    expect(run).toMatchObject({ status: "succeeded", result: { items: [{ title: "Public" }] }, calls: 1 });
+    expect(await (await request(`${route}/runs`, payload, token)).json()).toEqual(run);
+    expect((await request(`${route}/runs`, { ...payload, code: "() => 1" }, token)).status).toBe(409);
+    const mcp = await app.request("http://localhost/mcp/code", {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json",
+        accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    });
+    expect(mcp.status).toBe(200);
+    expect(await mcp.json()).toMatchObject({ result: { tools: [{ name: "list_capabilities" }, { name: "run_code" }] } });
+    expect((await request(`${route}/credentials/${id}/revoke`, {}, operator)).status).toBe(200);
+    expect((await request(`${route}/runs/${run.runId}`, undefined, token)).status).toBe(401);
+  } finally {
+    db.close();
+  }
+});

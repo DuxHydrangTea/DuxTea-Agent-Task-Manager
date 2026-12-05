@@ -1,3 +1,5 @@
+import { mountCodeMode } from "../code-mode/routes";
+import { CodeMode } from "../code-mode/service";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { handleMcpRequest } from "../mcp/server";
@@ -125,6 +127,7 @@ async function readJsonBody(req: Request, maxBytes: number): Promise<unknown> {
 }
 
 export interface AppOptions {
+  pairingCode?: string;
   defaultProject?: string;
   version?: string;
   baseURL?: string;
@@ -144,6 +147,7 @@ export function createApp(db?: KanbanDB, options: AppOptions = {}): Hono {
     return app;
   }
 
+  mountCodeMode(app, new CodeMode(db, options.pairingCode));
   const hub = new SSEHub();
   db.notify = (project, event) => hub.publish(project, event);
 

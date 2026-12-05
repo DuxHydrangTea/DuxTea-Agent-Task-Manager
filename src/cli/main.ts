@@ -1,3 +1,4 @@
+import { secret } from "../code-mode/common";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -211,7 +212,9 @@ async function serve(args: string[]): Promise<void> {
   db = KanbanDB.open(dbPath, st.user || currentUser());
   const proj = db.addProject(projName, projDir);
   const baseURL = `http://${server.hostname}:${server.port}`;
+  const pairingCode = secret();
   boundApp = createApp(db, {
+    pairingCode,
     defaultProject: proj.id,
     version: VERSION,
     baseURL,
@@ -222,6 +225,7 @@ async function serve(args: string[]): Promise<void> {
       `  board    ${baseURL}/#${proj.id}\n` +
       `  project  ${proj.name} (${proj.id})\n` +
       `  mcp      ${baseURL}/mcp?agent=<name>&project=${proj.id}\n` +
+      `  code mode pairing   ${pairingCode}\n` +
       `  config   ${dir}`
   );
 
