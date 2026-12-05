@@ -1,37 +1,30 @@
-const server = Bun.spawn(["bun", "--watch", "src/cli/main.ts"], {
-  stdout: "inherit",
-  stderr: "inherit",
-});
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const web = Bun.spawn(["bunx", "vite"], {
-  stdout: "inherit",
-  stderr: "inherit",
-});
+const vitePackage = import.meta.resolve("vite/package.json");
+const viteCli = fileURLToPath(new URL("bin/vite.js", vitePackage));
+const cwd = join(import.meta.dir, "..");
+const children: Bun.Subprocess[] = [];
 
-let shuttingDown = false;
-
-function shutdown(code = 0) {
-  if (shuttingDown) return;
-  shuttingDown = true;
-  try {
-    server.kill();
-  } catch {
-    // ignore if already exited
-  }
-  try {
-    web.kill();
-  } catch {
-    // ignore if already exited
-  }
-  process.exit(code);
+function start(command: string[]) {
+  const child = Bun.spawn(command, { cwd, stdout: "inherit", stderr: "inherit" });
+  children.push(child);
+  return child;
 }
 
-process.on("SIGINT", () => shutdown(0));
-process.on("SIGTERM", () => shutdown(0));
+const { promise: interrupted, resolve: interrupt } = Promise.withResolvers<number>();
+const stop = () => interrupt(0);
+process.on("SIGINT", stop);
+process.on("SIGTERM", stop);
 
-void Promise.race([
-  server.exited.then((code) => ({ name: "server", code })),
-  web.exited.then((code) => ({ name: "web", code })),
-]).then(({ code }) => {
-  shutdown(code);
-});
+try {
+  const server = start([process.execPath, "--watch", "src/cli/main.ts"]);
+  // Launch Vite directly so stopping this child also frees the dev port on Windows.
+  const web = start([Bun.which("node") ?? process.execPath, viteCli]);
+  process.exitCode = await Promise.race([server.exited, web.exited, interrupted]);
+} finally {
+  for (const child of children) child.kill();
+  await Promise.allSettled(children.map((child) => child.exited));
+  process.off("SIGINT", stop);
+  process.off("SIGTERM", stop);
+}
