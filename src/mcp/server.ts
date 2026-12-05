@@ -890,7 +890,8 @@ export function createMcpServer(
             target = doneColumn(b.columns);
             perms = ["finish", "comment"];
           }
-          if (args.link || args.commitMessage) perms.push("edit");
+          const requestedMessage = args.commitMessage?.trim();
+          if (args.link || requestedMessage) perms.push("edit");
           noOpenSubs(tid);
           try {
             guard(b, tid, ...perms);
@@ -911,14 +912,15 @@ export function createMcpServer(
             const column = target.id;
             const result = s.handoffs.finish(agent, { ...lease, id: tid, requestId: args.requestId },
               [column, args.summary, args.link, args.commitMessage],
-              () => s.finishHandoffTask(agent, tid, column, args.summary, args.link, args.commitMessage));
+              () => s.finishHandoffTask(agent, tid, column, args.summary, args.link, requestedMessage));
             return { ...textResult(taskStatus("Finished", s.task(tid), b)), structuredContent: { ...result } };
           }
-          if (args.link || args.commitMessage) {
+          const commitMessage = s.completionCommitMessage(t, requestedMessage);
+          if (args.link || t.commitMessage !== commitMessage) {
             t = s.updateTask(agent, "mcp", {
               id: t.id,
               ...(args.link ? { link: args.link } : {}),
-              ...(args.commitMessage ? { commitMessage: args.commitMessage } : {}),
+              ...(t.commitMessage !== commitMessage ? { commitMessage } : {}),
             });
           }
           s.addComment(agent, "mcp", { id: t.id, text: args.summary });

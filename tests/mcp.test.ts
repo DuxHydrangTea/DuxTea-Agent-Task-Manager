@@ -236,6 +236,7 @@ describe("MCP Streamable HTTP endpoint", () => {
       const done = store.task(task.id);
       expect(done.column).toBe("review");
       expect(done.handoff?.state).toBe("inactive");
+      expect(done.commitMessage).toBe(`${task.id}: ${task.title}`);
       expect(done.comments.map((comment) => comment.text)).toEqual(["Checked the work"]);
       expect(JSON.stringify(store.board())).not.toContain(token);
     } finally {
@@ -386,6 +387,7 @@ describe("MCP Streamable HTTP endpoint", () => {
       );
       expect(finished.result?.content?.[0].text).toContain("Finished KB-2");
       expect(s.task("KB-2").column).toBe("review");
+      expect(s.task("KB-2").commitMessage).toBe(`KB-2: ${s.task("KB-2").title}`);
 
       // Human-only protection
       const humanDenied = await mcpRpc(

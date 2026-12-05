@@ -115,6 +115,12 @@ describe("Git branch, approveTask, and mergeTask workflow", () => {
         upstream: "origin/feature",
         ahead: 1,
       });
+      store.moveTask("me", "ui", { id: task.id, column: "review" });
+      expect(store.task(task.id).commitMessage).toBe("local change");
+
+      const baseOnly = store.createTask("me", "ui", { title: "No branch commits", branch: "main" });
+      store.moveTask("me", "ui", { id: baseOnly.id, column: "done" });
+      expect(store.task(baseOnly.id).commitMessage).toBe(`${baseOnly.id}: No branch commits`);
     } finally {
       db.close();
       rmSync(repoDir, { recursive: true, force: true });
@@ -191,6 +197,7 @@ describe("Git branch, approveTask, and mergeTask workflow", () => {
       expect(git(repoDir, "rev-parse", "--abbrev-ref", "HEAD")).toBe("main");
       writeFileSync(path.join(repoDir, "feature.txt"), "hello\n");
       const approved = s.approveTask("me", t.id);
+      expect(approved.task.commitMessage).toBe("feat: add feature.txt via approveTask");
       expect(approved.committed).toBe(true);
       expect(approved.task.column).toBe("done");
       expect(git(repoDir, "rev-parse", "--abbrev-ref", "HEAD")).toBe("feat/add-file");

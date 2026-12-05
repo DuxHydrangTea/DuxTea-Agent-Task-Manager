@@ -18,6 +18,7 @@ import {
   ROLE_CLOSED,
   ROLE_DONE,
   colByRole,
+  colRole,
   defaultPerms,
   doneColumn,
   finishedSet,
@@ -545,12 +546,30 @@ export class ProjectStore {
       .run(column, pos, Date.now(), this.pid, id);
   }
 
+  completionCommitMessage(task: Task, requested?: string): string {
+    const configured = requested?.trim() || task.commitMessage?.trim();
+    if (configured) return configured;
+
+    const branch = task.branch?.trim();
+    const dir = branch && this.kdb.projects().find((project) => project.id === this.pid)?.dir;
+    if (dir && existsSync(dir)) {
+      try {
+        const base = this.resolveParentBranch(task);
+        const log = this.git(dir, ["log", "-1", "--format=%B", `refs/heads/${base}..refs/heads/${branch}`, "--"]);
+        if (log.ok && log.stdout) return log.stdout;
+      } catch {
+        // A project can complete tasks even when Git is unavailable.
+      }
+    }
+    return `${task.id}: ${task.title}`;
+  }
+
   finishHandoffTask(who: string, id: string, column: string, text: string, link?: string, commitMessage?: string): void {
     if (link) checkLink(link);
     const task = getTask(this.db, this.pid, id);
     this.moveHandoffTask(id, column);
     this.db.query("UPDATE tasks SET link=?,commit_message=? WHERE project=? AND id=?").run(
-      link || task.link || "", commitMessage?.trim() || task.commitMessage || "", this.pid, id,
+      link || task.link || "", this.completionCommitMessage(task, commitMessage), this.pid, id,
     );
     this.db.query("INSERT INTO comments(project,task_id,who,text,t) VALUES (?,?,?,?,?)")
       .run(this.pid, id, who, text, Date.now());
@@ -964,9 +983,13 @@ export class ProjectStore {
       t.pos = this.newPos(input.column, input.before ?? "", t.id);
       t.column = input.column;
       t.updated = Date.now();
+      const role = colRole(d.cols, d.cols.findIndex((c) => c.id === t.column));
+      if (role === "review" || role === ROLE_DONE) {
+        t.commitMessage = this.completionCommitMessage(t);
+      }
       this.db
-        .query(`UPDATE tasks SET col=?,pos=?,updated=? WHERE project=? AND id=?`)
-        .run(t.column, t.pos, t.updated, this.pid, t.id);
+        .query(`UPDATE tasks SET col=?,pos=?,updated=?,commit_message=? WHERE project=? AND id=?`)
+        .run(t.column, t.pos, t.updated, t.commitMessage ?? "", this.pid, t.id);
 
       if (from === input.column) {
         return {
