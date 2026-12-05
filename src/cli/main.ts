@@ -269,6 +269,11 @@ async function syncSkillCmd(args: string[]): Promise<void> {
 
 async function main() {
   const args = Bun.argv.slice(2);
+  if (args[0] === "--code-mode-runner") {
+    const { runWorker } = await import("../code-mode/worker");
+    await runWorker();
+    return;
+  }
   let cmd = "serve";
   let rest = args;
   if (args.length > 0 && !args[0].startsWith("-")) {
