@@ -2450,3 +2450,9 @@ input.toggle:checked::after {
 .btn-merge:active {
   transform: translateY(1px);
 }
+
+.code-mode-preview {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin-block: 0.25rem 0.75rem;
+}

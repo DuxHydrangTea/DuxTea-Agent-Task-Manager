@@ -80,6 +80,21 @@ export function mountCodeMode(parent: Hono, service: CodeMode) {
     service.revoke(pid, c.req.param("id"));
     return c.json({ ok: true });
   });
+  app.get(`${root}/proposals`, (c) => {
+    const pid = c.req.param("pid");
+    service.authorizeOperator(c.req.raw, pid);
+    return c.json({ proposals: service.drafts.list(pid), runs: service.recentRuns(pid) });
+  });
+  app.post(`${root}/proposals/:id/decision`, async (c) => {
+    const pid = c.req.param("pid");
+    origin(c);
+    const operator = service.authorizeOperator(c.req.raw, pid);
+    const decision = parse(z.object({
+      requestId: z.string().uuid(), version: z.number().int().min(1), decision: z.enum(["approve", "reject"]),
+    }).strict(), await body(c));
+    return c.json(service.drafts.decide(pid, c.req.param("id"), operator, decision,
+      (credentialId) => service.check(credentialId, pid, "draft")));
+  });
   app.get(`${root}/capabilities`, (c) => {
     const credential = service.authorize(c.req.raw, c.req.param("pid"));
     const query = parse(catalogSchema, c.req.query());

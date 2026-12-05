@@ -4,6 +4,7 @@ import { bearer, CodeModeError, digest, parse, randomUUID, secret } from "./comm
 import { readCapabilities, type ReadCapability } from "./read";
 import { runCode } from "./runner";
 import { encode, RunError, RUNNER_LIMITS } from "./protocol";
+import { Drafts, draftSchemas, type DraftOperation } from "./drafts";
 
 export const sdkVersion = "1";
 export const scopeSchema = z.enum(["read", "draft", "lifecycle"]);
@@ -26,6 +27,7 @@ export class CodeMode {
   private readonly active = new Map<string, Active>();
   private pairingDigest?: string;
   private session?: { digest: string; expires: number };
+  readonly drafts: Drafts;
 
   constructor(readonly kdb: KanbanDB, pairingCode?: string) {
     this.pairingDigest = pairingCode && digest(pairingCode);
@@ -43,6 +45,7 @@ export class CodeMode {
     `);
     kdb.db.query("UPDATE code_mode_runs SET state='failed',error=? WHERE state IN ('queued','running')")
       .run(JSON.stringify({ code: "RUNNER_UNAVAILABLE", message: "Server restarted." }));
+    this.drafts = new Drafts(kdb);
   }
 
   settings(pid: string) {
@@ -129,9 +132,11 @@ export class CodeMode {
 
   catalog(credential: Credential, name?: string, offset = 0, limit = 20) {
     this.check(credential.id, credential.pid, "read");
-    const all = Object.entries(readCapabilities)
+    const entries: Array<[string, z.ZodType]> = Object.entries(readCapabilities).map(([name, capability]) => [name, capability.schema]);
+    if (credential.scopes.includes("draft")) entries.push(...Object.entries(draftSchemas));
+    const all = entries
       .filter(([key]) => !name || key.includes(name))
-      .map(([name, capability]) => ({ name: `kanban.${name}`, inputSchema: z.toJSONSchema(capability.schema, { io: "input" }) }));
+      .map(([name, schema]) => ({ name: `kanban.${name}`, inputSchema: z.toJSONSchema(schema, { io: "input" }) }));
     return { sdkVersion, items: all.slice(offset, offset + limit), nextOffset: offset + limit < all.length ? offset + limit : null };
   }
 
@@ -144,8 +149,9 @@ export class CodeMode {
 
   get(id: string, pid: string, agent?: string) {
     const row = this.runRow(id, pid, agent);
+    const proposal = this.kdb.db.query<{ id: string }, [string]>("SELECT id FROM code_mode_proposals WHERE run=?").get(id);
     return { runId: row.id, status: row.state, result: row.result === null ? undefined : JSON.parse(row.result),
-      error: row.error ? JSON.parse(row.error) : undefined, calls: row.calls, durationMs: row.duration };
+      proposalId: proposal?.id, error: row.error ? JSON.parse(row.error) : undefined, calls: row.calls, durationMs: row.duration };
   }
 
   cancel(id: string, credential: Credential) {
@@ -158,7 +164,7 @@ export class CodeMode {
     const input = parse(runSchema, value);
     const { id: credentialId, agent, pid } = credential;
     this.check(credentialId, pid, "read");
-    if (input.mode !== "read") throw new CodeModeError("FORBIDDEN", 403, "Draft mode unavailable.");
+    if (input.mode === "draft") this.check(credentialId, pid, "draft");
     const fingerprint = digest(JSON.stringify([input.mode, input.sdkVersion, input.code]));
     const existing = this.kdb.db.query<RunRow, [string, string, string]>(
       "SELECT * FROM code_mode_runs WHERE pid=? AND agent=? AND request_id=?").get(pid, agent, input.requestId);
@@ -176,6 +182,10 @@ export class CodeMode {
     this.active.set(id, { controller, credential });
     const store = this.kdb.project(pid);
     const used = new Set<string>();
+    const operations: DraftOperation[] = [];
+    const capabilities = Object.keys(readCapabilities);
+    if (input.mode === "draft") capabilities.push(...Object.keys(draftSchemas));
+    let proposalFailure: unknown;
     let calls = 0;
     let rows = 0;
     let state = "succeeded";
@@ -189,18 +199,25 @@ export class CodeMode {
       }
     };
     try {
-      const output = await runCode(input.code, Object.keys(readCapabilities), (name, args) => {
+      const output = await runCode(input.code, capabilities, (name, args) => {
         this.check(credentialId, pid, "read");
-        const capability = readCapabilities[name as ReadCapability];
         calls++;
         used.add(name);
+        if (Object.hasOwn(draftSchemas, name)) {
+          this.check(credentialId, pid, "draft");
+          try { return this.drafts.collect(store, operations, name as keyof typeof draftSchemas, args); }
+          catch (error) { proposalFailure = error; throw error; }
+        }
+        const capability = readCapabilities[name as ReadCapability];
         parse(capability.schema as z.ZodType, args);
         return capability.run(store, args, count);
       }, controller.signal);
       this.check(credentialId, pid, "read");
+      if (proposalFailure) throw proposalFailure;
       result = encode(output, RUNNER_LIMITS.result);
     } catch (cause) {
       const failure = rows > 200 ? new RunError("LIMIT_EXCEEDED", "Run row limit reached.") :
+        proposalFailure instanceof CodeModeError || proposalFailure instanceof RunError ? proposalFailure :
         cause instanceof RunError || cause instanceof CodeModeError ? cause :
           new RunError("RUNNER_ERROR", "Runner failed.");
       state = failure.code === "TIMEOUT" ? "timed_out" : failure.code === "CANCELED" ? "canceled" : "failed";
@@ -208,8 +225,17 @@ export class CodeMode {
     } finally {
       this.active.delete(id);
     }
-    this.kdb.db.query("UPDATE code_mode_runs SET state=?,result=?,error=?,calls=?,duration=?,used=? WHERE id=?")
-      .run(state, result, error, calls, Math.round(performance.now() - start), JSON.stringify([...used]), id);
+    this.kdb.atomic(() => {
+      if (state === "succeeded" && result !== null && operations.length) {
+        this.drafts.save(credential, id, operations, result);
+      }
+      this.kdb.db.query("UPDATE code_mode_runs SET state=?,result=?,error=?,calls=?,duration=?,used=? WHERE id=?")
+        .run(state, result, error, calls, Math.round(performance.now() - start), JSON.stringify([...used]), id);
+    });
     return this.get(id, pid, agent);
+  }
+
+  recentRuns(pid: string) {
+    return this.kdb.db.query("SELECT id,agent,state,calls,duration,used,created,error FROM code_mode_runs WHERE pid=? ORDER BY rowid DESC LIMIT 25").all(pid);
   }
 }

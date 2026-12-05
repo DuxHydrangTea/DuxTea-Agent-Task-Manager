@@ -8,6 +8,7 @@ import { accentColor, setAccent, setTheme, themeMode } from "../state/theme";
 import { accentLabel, permLabel, roleLabel, themeLabel } from "../lib/vi";
 import { WorktreeDashboard } from "./WorktreeDashboard";
 import { McpDiagnostics } from "./McpDiagnostics";
+import { CodeModeSettings } from "./CodeModeSettings";
 
 const [settingsOpen, setSettingsOpen] = createSignal(false);
 
@@ -21,7 +22,7 @@ export function closeSettings() {
 
 export { settingsOpen };
 
-type SectionId = "general" | "columns" | "labels" | "members" | "appearance" | "data" | "worktrees" | "mcp";
+type SectionId = "general" | "columns" | "labels" | "members" | "appearance" | "data" | "worktrees" | "mcp" | "code-mode";
 
 const SECTIONS: ReadonlyArray<{ id: SectionId; label: string }> = [
   { id: "general", label: "Chung" },
@@ -30,6 +31,7 @@ const SECTIONS: ReadonlyArray<{ id: SectionId; label: string }> = [
   { id: "members", label: "Thành viên & Agent" },
   { id: "worktrees", label: "Worktree" },
   { id: "mcp", label: "Kết nối MCP" },
+  { id: "code-mode", label: "Code Mode" },
   { id: "appearance", label: "Giao diện" },
   { id: "data", label: "Dữ liệu" },
 ];
@@ -334,6 +336,9 @@ export function SettingsDrawer() {
 
             <Show when={settingsOpen() && section() === "mcp"}>
               <McpDiagnostics />
+            </Show>
+            <Show when={settingsOpen() && section() === "code-mode"}>
+              <CodeModeSettings />
             </Show>
 
             <Show when={section() === "columns"}>
