@@ -5,6 +5,7 @@ import { readCapabilities, type ReadCapability } from "./read";
 import { runCode } from "./runner";
 import { encode, RunError, RUNNER_LIMITS } from "./protocol";
 import { Drafts, draftSchemas, type DraftOperation } from "./drafts";
+import { Lifecycle } from "./lifecycle";
 
 export const sdkVersion = "1";
 export const scopeSchema = z.enum(["read", "draft", "lifecycle"]);
@@ -28,6 +29,7 @@ export class CodeMode {
   private pairingDigest?: string;
   private session?: { digest: string; expires: number };
   readonly drafts: Drafts;
+  readonly lifecycle: Lifecycle;
 
   constructor(readonly kdb: KanbanDB, pairingCode?: string) {
     this.pairingDigest = pairingCode && digest(pairingCode);
@@ -46,6 +48,7 @@ export class CodeMode {
     kdb.db.query("UPDATE code_mode_runs SET state='failed',error=? WHERE state IN ('queued','running')")
       .run(JSON.stringify({ code: "RUNNER_UNAVAILABLE", message: "Server restarted." }));
     this.drafts = new Drafts(kdb);
+    this.lifecycle = new Lifecycle(kdb);
   }
 
   settings(pid: string) {

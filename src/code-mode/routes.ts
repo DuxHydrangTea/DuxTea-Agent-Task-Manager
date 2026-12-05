@@ -5,6 +5,7 @@ import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { CodeModeError, parse } from "./common";
 import { CodeMode, runSchema, scopeSchema } from "./service";
+import { lifecycleSchema } from "./lifecycle";
 
 const root = "/api/p/:pid/code-mode";
 const catalogSchema = z.object({
@@ -113,6 +114,11 @@ export function mountCodeMode(parent: Hono, service: CodeMode) {
     const credential = service.authorize(c.req.raw, c.req.param("pid"));
     return c.json(service.cancel(c.req.param("id"), credential));
   });
+  app.post(`${root}/lifecycle`, async (c) => {
+    const credential = service.authorize(c.req.raw, c.req.param("pid"));
+    const input = await body(c);
+    return c.json(service.lifecycle.run(service.check(credential.id, credential.pid, "lifecycle"), input));
+  });
 
   app.all("/mcp/code", sized, async (c) => {
     try {
@@ -134,6 +140,13 @@ export function mountCodeMode(parent: Hono, service: CodeMode) {
         description: "Run a JavaScript function with the scoped Kanban SDK. Use a UUID requestId and sdkVersion 1.",
         inputSchema: runSchema,
       }, (input) => tool(() => service.run(credential, input))());
+      if (credential.scopes.includes("lifecycle")) {
+        server.registerTool("task_lifecycle", {
+          description: "Run start, prepareHandoff, resume or finish using DuxTea's existing task workflow.",
+          inputSchema: z.object({ command: lifecycleSchema }).strict(),
+        }, ({ command }) => tool(() =>
+          service.lifecycle.run(service.check(credential.id, credential.pid, "lifecycle"), command))());
+      }
       const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
       await server.connect(transport);
       try { return await transport.handleRequest(c.req.raw); }
