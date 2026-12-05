@@ -14,14 +14,19 @@ const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
   ].find(existsSync) : undefined);
 
 const repo = mkdtempSync(path.join(os.tmpdir(), "duxtea bàn giao-"));
-function git(...args: string[]): void {
+function git(...args: string[]): string {
   const proc = Bun.spawnSync(["git", ...args], { cwd: repo });
   assert.equal(proc.exitCode, 0, proc.stderr.toString());
+  return proc.stdout.toString().trim();
 }
 git("init", "-b", "main");
 git("config", "user.name", "Handoff browser");
 git("config", "user.email", "handoff@example.invalid");
 git("commit", "--allow-empty", "-m", "Start browser fixture");
+const remote = path.join(repo, ".git", "sync-fixture.git");
+git("init", "--bare", "-b", "main", remote);
+git("remote", "add", "origin", remote);
+git("push", "-u", "origin", "main");
 const db = KanbanDB.open(":memory:", "tester");
 db.addProject("Demo", repo);
 const store = db.project("demo");
@@ -136,7 +141,19 @@ try {
   assert.equal(store.task(normal.id).column, "done");
   assert.equal(store.task(normal.id).merged, true);
   assert.equal(readFileSync(path.join(repo, "draft.txt"), "utf8"), "Keep this uncommitted.");
-  console.log("Browser handoff passed: recovery, SSE, real worktree, MCP finish, review, pending merge and completion.");
+  await drawerTop.getByTitle("Đóng").click();
+  const originalRemote = git("--git-dir", remote, "rev-parse", "main");
+  const sync = page.getByRole("button", { name: "Sync main", exact: true });
+  await sync.click();
+  const push = page.getByRole("dialog", { name: "Sync main", exact: true });
+  await push.getByText(/1 commit sẽ được push từ main lên origin\/main/).waitFor();
+  await push.getByRole("button", { name: "Hủy", exact: true }).click();
+  assert.equal(git("--git-dir", remote, "rev-parse", "main"), originalRemote);
+  await sync.click();
+  await push.getByRole("button", { name: "Push lên Git", exact: true }).click();
+  await page.getByText("Đã push 1 commit lên origin/main.", { exact: true }).waitFor();
+  assert.equal(git("--git-dir", remote, "rev-parse", "main"), git("rev-parse", "main"));
+  console.log("Browser workflow passed: recovery, SSE, worktree, review, merge, push preview, cancel and confirmed local-remote push.");
 } finally {
   await browser?.close();
   server.stop(true);

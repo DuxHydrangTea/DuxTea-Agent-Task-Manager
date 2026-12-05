@@ -20,6 +20,7 @@ import {
 } from "../state/board";
 import { openPalette } from "./Palette";
 import { openSettings } from "./SettingsDrawer";
+import { SyncBaseButton } from "./SyncBaseButton";
 import { captureFilterFlip, getBoardElement, playFilterFlip } from "../state/motion";
 
 function withFilterFlip(apply: () => void) {
@@ -150,6 +151,8 @@ export function Header() {
       <button class="ctl" type="button" onClick={() => openSettings()} title="Cài đặt">
         ⚙ Cài đặt
       </button>
+
+      <SyncBaseButton />
 
       <button class="btn" type="button" onClick={() => void addNewTask()}>
         + Thêm việc

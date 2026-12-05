@@ -18,6 +18,7 @@ import type {
 import type { KanbanDB } from "../store/db";
 import type { ProjectStore } from "../store/store";
 import { readTaskGitStatus } from "../store/git-status";
+import { GitPushError, previewBasePush, pushBaseBranch } from "../store/git-push";
 import { HandoffError, handoffErrorStatus } from "../store/handoffs";
 import { serveStaticAsset } from "./assets";
 import { localOnly } from "./middleware";
@@ -324,6 +325,25 @@ export function createApp(db?: KanbanDB, options: AppOptions = {}): Hono {
       return c.json(store.worktreeStatuses());
     } catch (err) {
       return c.json({ error: (err as Error).message }, 400);
+    }
+  });
+
+  app.on(["GET", "POST"], "/api/p/:pid/git/push", async (c) => {
+    const pid = c.req.param("pid");
+    const project = db.projects().find((entry) => entry.id === pid);
+    if (!project) return c.json({ error: "Không tìm thấy dự án." }, 404);
+    try {
+      const base = db.project(pid).meta().settings.baseBranch?.trim() || "main";
+      c.header("Cache-Control", "no-store");
+      if (c.req.method === "GET") return c.json(await previewBasePush(project.dir, pid, base));
+      const data = await readJsonBody(c.req.raw, 1024) as { token?: unknown } | null;
+      if (typeof data?.token !== "string" || !/^[0-9a-f]{64}$/.test(data.token)) {
+        return c.json({ error: "Mở Sync và xác nhận đích push trước khi tiếp tục." }, 400);
+      }
+      return c.json(await pushBaseBranch(project.dir, pid, base, data.token));
+    } catch (err) {
+      if (err instanceof GitPushError) return c.json({ error: err.message }, err.status);
+      return c.json({ error: "Không thể xử lý yêu cầu Sync Git." }, 400);
     }
   });
 

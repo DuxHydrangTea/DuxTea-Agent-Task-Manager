@@ -274,6 +274,15 @@ export interface TaskGitStatus {
   problem?: "no_branch" | "no_repo" | "missing_branch";
 }
 
+export interface BasePushPreview {
+  branch: string;
+  remote: string;
+  targetBranch: string;
+  count: number;
+  commits: string[];
+  token: string;
+}
+
 export interface TaskWorktreeStatus {
   taskId: string;
   title: string;

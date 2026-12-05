@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { KanbanDB } from "../src/store/db";
 import { createApp } from "../src/server/app";
-import type { TaskWorktreeStatus } from "../src/shared/types";
+import type { BasePushPreview, TaskWorktreeStatus } from "../src/shared/types";
 
 function git(cwd: string, ...args: string[]): string {
   const res = Bun.spawnSync(["git", ...args], { cwd });
@@ -27,6 +27,76 @@ function initTempGitRepo(): string {
 }
 
 describe("Git branch, approveTask, and mergeTask workflow", () => {
+  test("previews and pushes the confirmed base commit to its upstream branch only", async () => {
+    const repoDir = initTempGitRepo();
+    const remoteDir = mkdtempSync(path.join(os.tmpdir(), "duxtea-push-remote-"));
+    const db = KanbanDB.open(":memory:", "me");
+    try {
+      git(remoteDir, "init", "--bare", "-b", "stable");
+      git(remoteDir, "config", "user.email", "remote@example.invalid");
+      git(remoteDir, "config", "user.name", "Remote fixture");
+      git(repoDir, "remote", "add", "origin", remoteDir);
+      git(repoDir, "switch", "-c", "release");
+      git(repoDir, "push", "-u", "origin", "release:stable");
+      const original = git(remoteDir, "rev-parse", "refs/heads/stable");
+      git(repoDir, "commit", "--allow-empty", "-m", "First release change");
+      git(repoDir, "switch", "-c", "private-task");
+      db.addProject("Demo", repoDir);
+      const store = db.project("demo");
+      store.saveSettings("me", { ...store.meta().settings, baseBranch: "release" });
+      const app = createApp(db);
+      const url = "http://127.0.0.1:7777/api/p/demo/git/push";
+      const preview = async () => {
+        const response = await app.request(url);
+        expect(response.status).toBe(200);
+        return await response.json() as BasePushPreview;
+      };
+      const push = (token?: string) => app.request(url, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token }),
+      });
+
+      const stale = await preview();
+      expect(stale).toMatchObject({ branch: "release", remote: "origin", targetBranch: "stable", count: 1 });
+      expect(stale.commits[0]).toContain("First release change");
+      expect(git(remoteDir, "rev-parse", "refs/heads/stable")).toBe(original);
+      expect((await push()).status).toBe(400);
+
+      const second = git(repoDir, "commit-tree", "release^{tree}", "-p", "release", "-m", "Second release change");
+      git(repoDir, "update-ref", "refs/heads/release", second);
+      git(repoDir, "tag", "-a", "release-tag", second, "-m", "Keep tag local");
+      git(repoDir, "config", "push.followTags", "true");
+      writeFileSync(path.join(repoDir, "uncommitted.txt"), "keep local");
+      expect((await push(stale.token)).status).toBe(409);
+      expect(git(remoteDir, "rev-parse", "refs/heads/stable")).toBe(original);
+
+      const current = await preview();
+      expect(current.count).toBe(2);
+      const result = await push(current.token);
+      expect(result.status).toBe(200);
+      expect(await result.json()).toEqual({ branch: "release", remote: "origin", targetBranch: "stable", count: 2 });
+      expect(git(remoteDir, "rev-parse", "refs/heads/stable")).toBe(second);
+      expect(git(repoDir, "rev-parse", "refs/remotes/origin/stable")).toBe(second);
+      expect(git(remoteDir, "for-each-ref", "--format=%(refname)", "refs/heads", "refs/tags")).toBe("refs/heads/stable");
+      expect(git(repoDir, "branch", "--show-current")).toBe("private-task");
+      expect(git(repoDir, "status", "--porcelain")).toContain("uncommitted.txt");
+      expect((await preview()).count).toBe(0);
+
+      const remoteAdvance = git(remoteDir, "commit-tree", "stable^{tree}", "-p", "stable", "-m", "New remote work");
+      git(remoteDir, "update-ref", "refs/heads/stable", remoteAdvance);
+      expect((await app.request(url)).status).toBe(409);
+      expect(git(remoteDir, "rev-parse", "refs/heads/stable")).toBe(remoteAdvance);
+
+      git(repoDir, "branch", "new-base", second);
+      store.saveSettings("me", { ...store.meta().settings, baseBranch: "new-base" });
+      expect(await preview()).toMatchObject({ branch: "new-base", remote: "origin", targetBranch: "new-base", count: 3 });
+      expect(git(remoteDir, "for-each-ref", "--format=%(refname)", "refs/heads")).toBe("refs/heads/stable");
+    } finally {
+      db.close();
+      rmSync(repoDir, { recursive: true, force: true });
+      rmSync(remoteDir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
   test("hands off the same worktree and preserves staged, unstaged and local files", () => {
     const repoDir = initTempGitRepo();
     const db = KanbanDB.open(":memory:", "me");
