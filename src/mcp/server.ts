@@ -9,6 +9,8 @@ import {
   ROLE_CLOSED,
   ROLE_DONE,
   TICKET_STORAGE_FILES,
+  colByRole,
+  colRole,
   doneColumn,
   finishedSet,
   startColumn,
@@ -38,33 +40,7 @@ import {
 
 // ---------- forgiving input resolution ----------
 
-export function colRole(cols: Column[], i: number): string {
-  if (cols[i]?.role) return cols[i].role;
-  const done = doneColumn(cols);
-  if (done && done.id === cols[i]?.id) return ROLE_DONE;
-  const start = startColumn(cols);
-  const n = `${cols[i].id} ${cols[i].name}`.toLowerCase();
-  if (n.includes("review") || n.includes("qa") || n.includes("test")) return "review";
-  if (n.includes("progress") || n.includes("doing") || n.includes("wip") || n.includes("active")) {
-    return "in_progress";
-  }
-  if (start && cols[i].id === start.id) return "todo";
-  return "";
-}
-
-export function colByRole(cols: Column[], role: string): Column | undefined {
-  for (let i = 0; i < cols.length; i++) {
-    if (colRole(cols, i) === role) return cols[i];
-  }
-  if (role === "in_progress") {
-    const fin = finishedSet(cols);
-    const idx = cols.findIndex((c) => !fin.has(c.id));
-    if (idx >= 0 && idx + 1 < cols.length && !fin.has(cols[idx + 1].id)) {
-      return cols[idx + 1];
-    }
-  }
-  return undefined;
-}
+export { colByRole, colRole } from "../shared/constants";
 
 export function resolveColumn(cols: Column[], input: string): string {
   const trimmed = input.trim();

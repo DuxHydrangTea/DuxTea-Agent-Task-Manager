@@ -88,6 +88,7 @@ export interface Task {
   commitMessage?: string;
   worktree?: string;
   merged?: boolean;
+  handoff?: HandoffSummary;
   human?: boolean;
   parent?: string;
   plan?: string;
@@ -103,6 +104,62 @@ export interface Task {
   pos: number;
   created: number;
   updated: number;
+}
+
+export type HandoffState = "legacy" | "pending" | "ready" | "active" | "inactive";
+
+export interface HandoffGit {
+  mode: "worktree" | "board_only";
+  path?: string;
+  branch?: string;
+  head?: string;
+  dirty?: boolean;
+  issue?: string;
+}
+
+export interface HandoffSnapshot {
+  note: string;
+  from: string;
+  by: string;
+  source: "agent" | "coordinator";
+  time: number;
+  remaining: string[];
+  git: HandoffGit;
+}
+
+export interface HandoffSummary {
+  state: HandoffState;
+  revision: number;
+  from?: string;
+  target?: string;
+  snapshot?: HandoffSnapshot;
+}
+
+export interface HandoffHistory {
+  revision: number;
+  action: string;
+  by: string;
+  target?: string;
+  time: number;
+  snapshot?: HandoffSnapshot;
+  reason?: string;
+}
+
+export interface HandoffResult extends HandoffSummary {
+  taskId: string;
+  checklist: Check[];
+  git?: HandoffGit;
+}
+
+export interface HandoffRequest {
+  id: string;
+  expectedRevision: number;
+  requestId: string;
+}
+
+export interface HandoffLease {
+  expectedRevision: number;
+  token: string;
 }
 
 export interface Event {

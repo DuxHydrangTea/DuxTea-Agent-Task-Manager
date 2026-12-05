@@ -101,6 +101,26 @@ export function startColumn(cols: Column[]): Column | undefined {
   return cols.find((c) => !fin.has(c.id));
 }
 
+export function colRole(cols: Column[], i: number): string {
+  const col = cols[i];
+  if (!col) return "";
+  if (col.role) return col.role;
+  if (doneColumn(cols)?.id === col.id) return ROLE_DONE;
+  const name = `${col.id} ${col.name}`.toLowerCase();
+  if (/review|qa|test/.test(name)) return "review";
+  if (/progress|doing|wip|active/.test(name)) return "in_progress";
+  return startColumn(cols)?.id === col.id ? "todo" : "";
+}
+
+export function colByRole(cols: Column[], role: string): Column | undefined {
+  const explicit = cols.find((_, i) => colRole(cols, i) === role);
+  if (explicit || role !== "in_progress") return explicit;
+  const finished = finishedSet(cols);
+  const first = cols.findIndex((col) => !finished.has(col.id));
+  const next = first >= 0 ? cols[first + 1] : undefined;
+  return next && !finished.has(next.id) ? next : undefined;
+}
+
 /** Returns the set of column ids whose tasks are no longer open (done and closed). */
 export function finishedSet(cols: Column[]): Set<string> {
   const set = new Set<string>();

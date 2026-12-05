@@ -36,6 +36,23 @@ const SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, project TEXT NOT NULL, t INTEGER NOT NULL, who TEXT NOT NULL,
     via TEXT NOT NULL, action TEXT NOT NULL, task_id TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '')`,
   `CREATE INDEX IF NOT EXISTS events_project ON events(project, id)`,
+  `CREATE TABLE IF NOT EXISTS task_handoffs (
+    project TEXT NOT NULL, task_id TEXT NOT NULL, revision INTEGER NOT NULL,
+    state TEXT NOT NULL CHECK(state IN ('pending','ready','active','inactive')),
+    from_agent TEXT NOT NULL, target_agent TEXT NOT NULL, snapshot TEXT NOT NULL,
+    lease_hash TEXT NOT NULL DEFAULT '', PRIMARY KEY(project,task_id))`,
+  `CREATE TABLE IF NOT EXISTS task_handoff_history (
+    project TEXT NOT NULL, task_id TEXT NOT NULL, revision INTEGER NOT NULL,
+    entry TEXT NOT NULL, PRIMARY KEY(project,task_id,revision))`,
+  `CREATE TABLE IF NOT EXISTS task_handoff_requests (
+    project TEXT NOT NULL, task_id TEXT NOT NULL, operation TEXT NOT NULL, request_id TEXT NOT NULL,
+    fingerprint TEXT NOT NULL, revision INTEGER NOT NULL, response TEXT NOT NULL,
+    PRIMARY KEY(project,task_id,operation,request_id))`,
+  `CREATE TRIGGER IF NOT EXISTS remove_task_handoffs AFTER DELETE ON tasks BEGIN
+    DELETE FROM task_handoffs WHERE project=OLD.project AND task_id=OLD.id;
+    DELETE FROM task_handoff_history WHERE project=OLD.project AND task_id=OLD.id;
+    DELETE FROM task_handoff_requests WHERE project=OLD.project AND task_id=OLD.id;
+  END`,
 ];
 
 export type NotifyFn = (project: string, event: Event) => void;
@@ -47,6 +64,7 @@ export class KanbanDB {
   readonly path: string;
   private readonly userMe: string;
   private readonly seen = new Map<string, number>();
+  private effects?: Array<{ pid: string; event: Event }>;
 
   notify?: NotifyFn;
   onReconcile?: ReconcileHook;
@@ -503,10 +521,37 @@ export class KanbanDB {
    * Executes `fn` inside a SQLite transaction, persists any non-empty event,
    * reconciles external files, and publishes the event after commit.
    */
+  atomic<T>(fn: () => T): T {
+    if (this.effects) {
+      const pending = this.effects;
+      const size = pending.length;
+      try {
+        return this.db.transaction(fn)();
+      } catch (err) {
+        pending.length = size;
+        throw err;
+      }
+    }
+    const pending: Array<{ pid: string; event: Event }> = [];
+    this.effects = pending;
+    let result: T;
+    try {
+      result = this.db.transaction(fn).immediate();
+    } finally {
+      this.effects = undefined;
+    }
+    for (const pid of new Set(pending.map((item) => item.pid).filter(Boolean))) {
+      this.reconcile(pid);
+    }
+    for (const item of pending) {
+      if (item.event.action) this.publish(item.pid, item.event);
+    }
+    return result;
+  }
+
   write<T>(fn: () => { pid: string; event: Event; result?: T }): T {
-    let outcome!: { pid: string; event: Event; result?: T };
-    const tx = this.db.transaction(() => {
-      outcome = fn();
+    return this.atomic(() => {
+      const outcome = fn();
       if (outcome.event.action) {
         outcome.event.t = Date.now();
         const res = this.db
@@ -524,15 +569,8 @@ export class KanbanDB {
           );
         outcome.event.id = Number(res.lastInsertRowid);
       }
+      this.effects!.push(outcome);
+      return outcome.result as T;
     });
-    tx();
-
-    if (outcome.pid) {
-      this.reconcile(outcome.pid);
-    }
-    if (outcome.event.action) {
-      this.publish(outcome.pid, outcome.event);
-    }
-    return outcome.result as T;
   }
 }

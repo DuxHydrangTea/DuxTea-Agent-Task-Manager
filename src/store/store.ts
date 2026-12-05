@@ -44,6 +44,7 @@ import type {
 } from "../shared/types";
 import type { KanbanDB } from "./db";
 import { setPlanOnStore } from "./plans";
+import { TaskHandoffs } from "./handoffs";
 
 const TASK_COLS =
   `id,title,descr,col,priority,assignee,due,labels,checklist,pos,created,updated,link,human,parent,plan,plan_status,plan_version,plan_path,plan_approved,plan_updated,branch,commit_message,worktree,merged`;
@@ -389,10 +390,12 @@ export function cleanAnchor(a: Anchor): Anchor {
 export class ProjectStore {
   readonly kdb: KanbanDB;
   readonly pid: string;
+  readonly handoffs: TaskHandoffs;
 
   constructor(kdb: KanbanDB, pid: string) {
     this.kdb = kdb;
     this.pid = pid;
+    this.handoffs = new TaskHandoffs(this);
   }
 
   get db(): Database {
