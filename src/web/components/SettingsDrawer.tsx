@@ -222,6 +222,21 @@ export function SettingsDrawer() {
                 </div>
 
                 <div class="field">
+                  <span>
+                    Dùng Git Worktree riêng cho mỗi task{" "}
+                    <small>Tạo thư mục worktree tách biệt khi agent bắt đầu task để làm song song không xung đột</small>
+                  </span>
+                  <input
+                    type="checkbox"
+                    class="toggle"
+                    checked={Boolean(stDraft().useWorktrees)}
+                    onChange={(e) =>
+                      setStDraft({ ...stDraft(), useWorktrees: e.currentTarget.checked })
+                    }
+                  />
+                </div>
+
+                <div class="field">
                   <span>Cột mặc định</span>
                   <select
                     class="inp"

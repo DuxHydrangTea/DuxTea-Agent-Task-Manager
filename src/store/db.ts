@@ -27,7 +27,7 @@ const SCHEMA_STATEMENTS = [
     labels TEXT NOT NULL DEFAULT '[]', checklist TEXT NOT NULL DEFAULT '[]', pos REAL NOT NULL, created INTEGER NOT NULL,
     updated INTEGER NOT NULL, link TEXT NOT NULL DEFAULT '', human INTEGER NOT NULL DEFAULT 0, parent TEXT NOT NULL DEFAULT '',
     plan TEXT NOT NULL DEFAULT '', plan_status TEXT NOT NULL DEFAULT '', plan_version INTEGER NOT NULL DEFAULT 0, plan_path TEXT NOT NULL DEFAULT '', plan_approved INTEGER NOT NULL DEFAULT 0, plan_updated INTEGER NOT NULL DEFAULT 0,
-    branch TEXT NOT NULL DEFAULT '', commit_message TEXT NOT NULL DEFAULT '',
+    branch TEXT NOT NULL DEFAULT '', commit_message TEXT NOT NULL DEFAULT '', worktree TEXT NOT NULL DEFAULT '', merged INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (project, id))`,
   `CREATE TABLE IF NOT EXISTS comments (id INTEGER PRIMARY KEY, project TEXT NOT NULL, task_id TEXT NOT NULL, who TEXT NOT NULL,
     text TEXT NOT NULL, t INTEGER NOT NULL, quote TEXT NOT NULL DEFAULT '', prefix TEXT NOT NULL DEFAULT '', suffix TEXT NOT NULL DEFAULT '',
@@ -119,6 +119,14 @@ export class KanbanDB {
           addTaskCol("branch", `TEXT NOT NULL DEFAULT ''`),
           addTaskCol("commit_message", `TEXT NOT NULL DEFAULT ''`),
         ],
+      },
+      {
+        probe: `SELECT merged FROM tasks LIMIT 0`,
+        alters: [addTaskCol("merged", `INTEGER NOT NULL DEFAULT 0`)],
+      },
+      {
+        probe: `SELECT worktree FROM tasks LIMIT 0`,
+        alters: [addTaskCol("worktree", `TEXT NOT NULL DEFAULT ''`)],
       },
       {
         probe: `SELECT plan FROM tasks LIMIT 0`,

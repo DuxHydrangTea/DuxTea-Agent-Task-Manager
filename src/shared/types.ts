@@ -27,6 +27,7 @@ export interface Settings {
   ticketStorage?: string;
   baseBranch?: string;
   allowMergeToBase?: boolean;
+  useWorktrees?: boolean;
   me: string;
   perms: Record<string, boolean>;
 }
@@ -85,6 +86,8 @@ export interface Task {
   link?: string;
   branch?: string;
   commitMessage?: string;
+  worktree?: string;
+  merged?: boolean;
   human?: boolean;
   parent?: string;
   plan?: string;
@@ -136,6 +139,7 @@ export interface TaskInput {
   link?: string;
   branch?: string;
   commitMessage?: string;
+  merged?: boolean;
   human?: boolean;
   labels?: string[];
   checklist?: string[];
@@ -152,6 +156,7 @@ export interface TaskPatch {
   link?: string;
   branch?: string;
   commitMessage?: string;
+  merged?: boolean;
   human?: boolean;
   labels?: string[];
   checklist?: Check[];

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { KanbanDB } from "../src/store/db";
@@ -102,19 +102,21 @@ describe("Git branch, approveTask, and mergeTask workflow", () => {
       );
 
       // mergeTask requires allowMergeToBase setting
-      expect(() => s.mergeTask("me", t.id)).toThrow(/disabled/);
+      expect(() => s.mergeTask("me", t.id)).toThrow(/đang tắt/);
 
       const meta = s.meta();
       s.saveSettings("me", { ...meta.settings, allowMergeToBase: true, baseBranch: "main" });
 
       // mergeTask rejects dirty working tree
       writeFileSync(path.join(repoDir, "dirty.txt"), "uncommitted\n");
-      expect(() => s.mergeTask("me", t.id)).toThrow(/uncommitted changes/);
+      expect(() => s.mergeTask("me", t.id)).toThrow(/chưa commit/);
       rmSync(path.join(repoDir, "dirty.txt"));
 
-      // Clean merge succeeds
+      // Clean merge succeeds and marks task merged
       const merged = s.mergeTask("me", t.id);
       expect(merged).toEqual({ branch: "feat/add-file", baseBranch: "main", merged: true });
+      expect(s.task(t.id).merged).toBe(true);
+      expect(() => s.mergeTask("me", t.id)).toThrow(/đã được merge/);
       expect(git(repoDir, "rev-parse", "--abbrev-ref", "HEAD")).toBe("main");
 
       // Conflict aborts cleanly leaving working tree clean
@@ -140,5 +142,130 @@ describe("Git branch, approveTask, and mergeTask workflow", () => {
       rmSync(repoDir, { recursive: true, force: true });
       rmSync(dbDir, { recursive: true, force: true });
     }
-  });
+  }, 20_000);
+
+  test("parallel git worktree lifecycle: isolation, branch checks, safe deletion, and merge cleanup", () => {
+    const repoDir = initTempGitRepo();
+    const dbDir = mkdtempSync(path.join(os.tmpdir(), "duxtea-db-"));
+    const db = KanbanDB.open(path.join(dbDir, "k.db"), "me");
+    try {
+      writeFileSync(path.join(repoDir, ".gitignore"), "node_modules/\nlocal.env\n");
+      git(repoDir, "add", ".gitignore");
+      git(repoDir, "commit", "-m", "Ignore local files and dependencies");
+      mkdirSync(path.join(repoDir, "node_modules"));
+      writeFileSync(path.join(repoDir, "node_modules", "dependency"), "shared");
+      db.addProject("Demo", repoDir);
+      const s = db.project("demo");
+      const meta = s.meta();
+      s.saveSettings("me", {
+        ...meta.settings,
+        useWorktrees: true,
+        allowMergeToBase: true,
+        baseBranch: "main",
+      });
+      expect(s.meta().settings.useWorktrees).toBe(true);
+
+      // 1. Two parallel tasks get isolated worktrees while main repo stays on main
+      const t1 = s.createTask("me", "ui", {
+        title: "Parallel Task 1",
+        branch: "feat/wt-1",
+        commitMessage: "feat: task 1 worktree commit",
+      });
+      const t2 = s.createTask("me", "ui", {
+        title: "Parallel Task 2",
+        commitMessage: "feat: task 2 worktree commit",
+      });
+
+      const w1 = s.ensureTaskWorktree(t1);
+      const started = s.startTask("me", t2.id, "doing", "Working in isolation");
+      expect(started.task.column).toBe("doing");
+      expect(started.task.assignee).toBe("me");
+      expect(started.task.branch).toBe(`task/${t2.id.toLowerCase()}`);
+      expect(started.task.comments.map((comment) => comment.text)).toEqual(["Working in isolation"]);
+      const w2 = s.ensureTaskWorktree(started.task);
+      expect(w1.created).toBe(true);
+      expect(w2.created).toBe(false);
+      expect(started.task.worktree).toBe(w2.worktree);
+      expect(existsSync(w1.worktree)).toBe(true);
+      expect(existsSync(w2.worktree)).toBe(true);
+      expect(git(repoDir, "rev-parse", "--abbrev-ref", "HEAD")).toBe("main");
+      expect(git(repoDir, "status", "--porcelain")).toBe("");
+
+      expect(() => s.updateTask("me", "ui", { id: t1.id, branch: "feat/other" })).toThrow(/Không thể đổi nhánh/);
+      git(w1.worktree, "switch", "-c", "feat/other");
+      expect(() => s.approveTask("me", t1.id)).toThrow(/cần checkout nhánh feat\/wt-1/);
+      expect(() => s.mergeTask("me", t1.id)).toThrow(/cần checkout nhánh feat\/wt-1/);
+      expect(s.task(t1.id).column).toBe(t1.column);
+      expect(s.task(t1.id).merged).toBeUndefined();
+      git(w1.worktree, "switch", w1.branch);
+
+      // 2. Concurrent edits in both worktrees; approving t1 commits ONLY t1 without touching t2 or main
+      writeFileSync(path.join(w1.worktree, "file1.txt"), "one\n");
+      writeFileSync(path.join(w2.worktree, "file2.txt"), "two\n");
+      const ap1 = s.approveTask("me", t1.id);
+      expect(ap1.committed).toBe(true);
+      expect(ap1.task.column).toBe("done");
+      expect(git(repoDir, "rev-parse", "--abbrev-ref", "HEAD")).toBe("main");
+      expect(git(w1.worktree, "status", "--porcelain")).toBe("");
+      expect(git(w2.worktree, "status", "--porcelain")).toContain("file2.txt");
+
+      // 3. Subtask auto-commits dirty parent worktree before branching off it
+      writeFileSync(path.join(w1.worktree, "file1-extra.txt"), "extra\n");
+      const sub = s.createTask("me", "ui", {
+        title: "Subtask off T1",
+        parent: t1.id,
+        branch: "feat/wt-1-sub",
+      });
+      const wSub = s.ensureTaskWorktree(sub);
+      expect(wSub.baseBranch).toBe("feat/wt-1");
+      expect(existsSync(path.join(wSub.worktree, "file1-extra.txt"))).toBe(true);
+      expect(readFileSync(path.join(wSub.worktree, "file1-extra.txt"), "utf8").trim()).toBe("extra");
+      const localFile = path.join(wSub.worktree, "uncommitted.txt");
+      writeFileSync(localFile, "keep this work");
+      expect(() => s.deleteTask("me", "ui", t1.id)).toThrow(/còn thay đổi chưa commit/);
+      expect(s.task(t1.id).worktree).toBe(w1.worktree);
+      expect(s.task(sub.id).worktree).toBe(wSub.worktree);
+      expect(existsSync(w1.worktree)).toBe(true);
+      expect(readFileSync(localFile, "utf8")).toBe("keep this work");
+      rmSync(localFile);
+      const ignoredFile = path.join(wSub.worktree, "local.env");
+      writeFileSync(ignoredFile, "keep this local file");
+      expect(() => s.deleteTask("me", "ui", sub.id)).toThrow(/file cục bộ/);
+      expect(existsSync(ignoredFile)).toBe(true);
+      rmSync(ignoredFile);
+      s.deleteTask("me", "ui", sub.id);
+      expect(existsSync(wSub.worktree)).toBe(false);
+      expect(existsSync(path.join(repoDir, "node_modules", "dependency"))).toBe(true);
+
+      // 4. Duplicate branch check rejects another task using an active worktree branch
+      const dup = s.createTask("me", "ui", { title: "Dup", branch: "feat/wt-1" });
+      expect(() => s.ensureTaskWorktree(dup)).toThrow(/đang được checkout/);
+
+      // 5. Stale worktree directory manually deleted is pruned & recreated cleanly
+      rmSync(w2.worktree, { recursive: true, force: true });
+      expect(() => s.approveTask("me", t2.id)).toThrow(/Không tìm thấy worktree Git/);
+      const w2Again = s.ensureTaskWorktree(s.task(t2.id));
+      expect(w2Again.created).toBe(true);
+      expect(existsSync(w2Again.worktree)).toBe(true);
+
+      // 6. mergeTask blocks if task's worktree still has uncommitted changes, then succeeds once clean & removes worktree
+      writeFileSync(path.join(w1.worktree, "uncommitted.txt"), "dirty\n");
+      expect(() => s.mergeTask("me", t1.id)).toThrow(/còn thay đổi chưa commit/);
+      rmSync(path.join(w1.worktree, "uncommitted.txt"));
+
+      const merged = s.mergeTask("me", t1.id);
+      expect(merged.merged).toBe(true);
+      expect(s.task(t1.id).merged).toBe(true);
+      expect(existsSync(w1.worktree)).toBe(false);
+      expect(existsSync(path.join(repoDir, "file1.txt"))).toBe(true);
+
+      // 7. deleteTask removes remaining task worktree from disk
+      s.deleteTask("me", "ui", t2.id);
+      expect(existsSync(w2Again.worktree)).toBe(false);
+    } finally {
+      db.close();
+      rmSync(repoDir, { recursive: true, force: true });
+      rmSync(dbDir, { recursive: true, force: true });
+    }
+  }, 20_000);
 });

@@ -159,8 +159,16 @@ export async function approveAndReload(id: string) {
 
 export async function mergeAndReload(id: string) {
   try {
-    const res = await apiOp<{ branch?: string; baseBranch?: string }>("merge_task", { id });
-    showToast(`Đã merge ${res.branch ?? ""} → ${res.baseBranch ?? ""}`.trim());
+    const res = await apiOp<{
+      branch?: string;
+      baseBranch?: string;
+      alreadyUpToDate?: boolean;
+      cleanupWarning?: string;
+    }>("merge_task", { id });
+    const baseMsg = res.alreadyUpToDate
+      ? `Nhánh ${res.branch ?? ""} đã có sẵn trong ${res.baseBranch ?? ""} (đã đánh dấu đã merge)`
+      : `Đã merge thành công ${res.branch ?? ""} → ${res.baseBranch ?? ""}`;
+    showToast(res.cleanupWarning ? `${baseMsg.trim()} · ${res.cleanupWarning}` : baseMsg.trim());
   } catch {
     // toast already shown
   }

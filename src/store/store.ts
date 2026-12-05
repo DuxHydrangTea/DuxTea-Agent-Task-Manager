@@ -1,3 +1,14 @@
+import {
+  appendFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  symlinkSync,
+  unlinkSync,
+} from "node:fs";
+import path from "node:path";
 import type { Database } from "bun:sqlite";
 import {
   DATE_RE,
@@ -34,7 +45,7 @@ import type { KanbanDB } from "./db";
 import { setPlanOnStore } from "./plans";
 
 const TASK_COLS =
-  `id,title,descr,col,priority,assignee,due,labels,checklist,pos,created,updated,link,human,parent,plan,plan_status,plan_version,plan_path,plan_approved,plan_updated,branch,commit_message`;
+  `id,title,descr,col,priority,assignee,due,labels,checklist,pos,created,updated,link,human,parent,plan,plan_status,plan_version,plan_path,plan_approved,plan_updated,branch,commit_message,worktree,merged`;
 
 const COMMENT_COLS =
   `id,who,text,t,quote,prefix,suffix,section,plan_version,reply_to,resolved`;
@@ -63,6 +74,8 @@ interface TaskRow {
   plan_updated: number;
   branch: string;
   commit_message: string;
+  worktree: string;
+  merged: number;
 }
 
 interface CommentRow {
@@ -112,6 +125,7 @@ export function getSettings(db: Database, pid: string): Settings {
     ...(parsed.ticketStorage ? { ticketStorage: parsed.ticketStorage } : {}),
     ...(parsed.baseBranch ? { baseBranch: parsed.baseBranch } : {}),
     ...(parsed.allowMergeToBase ? { allowMergeToBase: true } : {}),
+    ...(parsed.useWorktrees ? { useWorktrees: true } : {}),
     me: parsed.me ?? "",
     perms: parsed.perms ?? {},
   };
@@ -238,6 +252,8 @@ function rowToTask(r: TaskRow): Task {
     ...(r.plan_updated ? { planUpdated: r.plan_updated } : {}),
     ...(r.branch ? { branch: r.branch } : {}),
     ...(r.commit_message ? { commitMessage: r.commit_message } : {}),
+    ...(r.worktree ? { worktree: r.worktree } : {}),
+    ...(r.merged ? { merged: true } : {}),
     labels,
     checklist,
     comments: [],
@@ -616,7 +632,7 @@ export class ProjectStore {
   private insertTask(t: Task): void {
     this.db
       .query(
-        `INSERT INTO tasks(project,${TASK_COLS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+        `INSERT INTO tasks(project,${TASK_COLS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
       )
       .run(
         this.pid,
@@ -642,7 +658,9 @@ export class ProjectStore {
         t.planApproved ?? 0,
         t.planUpdated ?? 0,
         t.branch ?? "",
-        t.commitMessage ?? ""
+        t.commitMessage ?? "",
+        t.worktree ?? "",
+        t.merged ? 1 : 0
       );
   }
 
@@ -768,6 +786,9 @@ export class ProjectStore {
         changed.push("link");
       }
       if (patch.branch !== undefined && patch.branch.trim() !== (t.branch ?? "")) {
+        if (t.worktree) {
+          throw new Error(`Không thể đổi nhánh của ${t.id} khi task còn gắn với worktree (${t.worktree}).`);
+        }
         const nextBranch = patch.branch.trim();
         if (nextBranch) this.validateBranchName(nextBranch);
         t.branch = nextBranch || undefined;
@@ -868,12 +889,61 @@ export class ProjectStore {
     });
   }
 
+  startTask(agent: string, id: string, column: string, note?: string): { task: Task; worktreeInfo?: string } {
+    return this.write(agent, "mcp", () => {
+      const d = this.loadDomain();
+      const t = getTask(this.db, this.pid, id);
+      if (t.assignee && t.assignee !== agent) {
+        throw new Error(`${t.id} is assigned to ${t.assignee}; ask the user before taking it over`);
+      }
+      this.checkCol(d, column);
+      this.checkAssignee(d, agent);
+
+      const wt = d.st.useWorktrees ? this.ensureTaskWorktree(t) : undefined;
+      const changed = t.assignee !== agent || t.column !== column || Boolean(note);
+      if (changed) {
+        const pos = t.column === column ? t.pos : this.newPos(column, "", id);
+        const now = Date.now();
+        this.db.query(`UPDATE tasks SET assignee=?,col=?,pos=?,updated=? WHERE project=? AND id=?`)
+          .run(agent, column, pos, now, this.pid, id);
+        if (note) {
+          this.db.query(`INSERT INTO comments(project,task_id,who,text,t) VALUES (?,?,?,?,?)`)
+            .run(this.pid, id, agent, note, now);
+        }
+      }
+      return {
+        event: {
+          action: t.column !== column ? "moved" : changed || wt?.created ? "updated" : "",
+          taskId: id,
+          detail: `→ ${d.cols.find((c) => c.id === column)?.name ?? column}`,
+        },
+        result: {
+          task: getTask(this.db, this.pid, id),
+          ...(wt ? { worktreeInfo: `${wt.worktree} (branch ${wt.branch} from ${wt.baseBranch})` } : {}),
+        },
+      };
+    });
+  }
+
   deleteTask(who: string, via: string, id: string): void {
     this.write(who, via, () => {
       const t = getTask(this.db, this.pid, id);
-      const subCountRow = this.db
-        .query(`SELECT count(*) AS n FROM tasks WHERE project=? AND parent=?`)
-        .get(this.pid, id) as { n: number };
+      const subRows = this.db
+        .query(`SELECT ${TASK_COLS} FROM tasks WHERE project=? AND parent=?`)
+        .all(this.pid, id) as TaskRow[];
+      const subs = subRows.map(rowToTask);
+      const cleanupTargets = [t, ...subs].filter((x) => Boolean(x.worktree));
+      const dir = this.kdb.projects().find((p) => p.id === this.pid)?.dir;
+      for (const target of cleanupTargets) {
+        if (target.worktree && existsSync(target.worktree)) {
+          const wt = this.verifyTaskWorktree(dir, target);
+          this.checkCleanWorktree(target, wt, dir);
+        }
+      }
+      for (const target of cleanupTargets) {
+        const warning = this.removeTaskWorktree(target);
+        if (warning) throw new Error(warning);
+      }
       this.db
         .query(
           `DELETE FROM comments WHERE project=? AND task_id IN (SELECT id FROM tasks WHERE project=? AND (id=? OR parent=?))`
@@ -884,7 +954,7 @@ export class ProjectStore {
         .run(this.pid, id, id);
 
       const detail =
-        subCountRow.n > 0 ? `${t.title} and ${subCountRow.n} sub-task(s)` : t.title;
+        subs.length > 0 ? `${t.title} and ${subs.length} sub-task(s)` : t.title;
       return {
         event: { action: "deleted", taskId: id, detail },
       };
@@ -935,6 +1005,7 @@ export class ProjectStore {
         ...(st.ticketStorage === "files" ? { ticketStorage: "files" } : {}),
         ...(st.baseBranch?.trim() ? { baseBranch: st.baseBranch.trim() } : {}),
         ...(st.allowMergeToBase ? { allowMergeToBase: true } : {}),
+        ...(st.useWorktrees ? { useWorktrees: true } : {}),
         perms: st.perms ?? {},
       };
       const boardName = (st.board ?? "").trim();
@@ -1259,6 +1330,7 @@ export class ProjectStore {
         ...(st.ticketStorage ? { ticketStorage: st.ticketStorage } : {}),
         ...(st.baseBranch?.trim() ? { baseBranch: st.baseBranch.trim() } : {}),
         ...(st.allowMergeToBase ? { allowMergeToBase: true } : {}),
+        ...(st.useWorktrees ? { useWorktrees: true } : {}),
         perms: st.perms ?? defaultPerms(),
       });
       return {
@@ -1352,10 +1424,217 @@ export class ProjectStore {
     }
   }
 
+  private pathsEqual(a: string, b: string): boolean {
+    const ra = path.resolve(a);
+    const rb = path.resolve(b);
+    return process.platform === "win32" ? ra.toLowerCase() === rb.toLowerCase() : ra === rb;
+  }
+
+  private ensureGitInfoExclude(dir: string, pattern: string): void {
+    const common = this.git(dir, ["rev-parse", "--git-common-dir"]);
+    if (!common.ok || !common.stdout) return;
+    const commonDir = path.isAbsolute(common.stdout) ? common.stdout : path.resolve(dir, common.stdout);
+    const excludeFile = path.join(commonDir, "info", "exclude");
+    try {
+      mkdirSync(path.dirname(excludeFile), { recursive: true });
+      const content = existsSync(excludeFile) ? readFileSync(excludeFile, "utf8") : "";
+      const lines = content.split(/\r?\n/).map((l) => l.trim());
+      if (!lines.includes(pattern)) {
+        const prefix = content.length > 0 && !content.endsWith("\n") ? "\n" : "";
+        appendFileSync(excludeFile, `${prefix}${pattern}\n`);
+      }
+    } catch {
+      // non-fatal
+    }
+  }
+
+  private listWorktrees(dir: string): Array<{ path: string; branch?: string }> {
+    const res = this.git(dir, ["worktree", "list", "--porcelain"]);
+    if (!res.ok || !res.stdout) return [];
+    const items: Array<{ path: string; branch?: string }> = [];
+    let cur: { path: string; branch?: string } | null = null;
+    for (const raw of res.stdout.split(/\r?\n/)) {
+      const line = raw.trim();
+      if (!line) {
+        if (cur) {
+          items.push(cur);
+          cur = null;
+        }
+        continue;
+      }
+      if (line.startsWith("worktree ")) {
+        if (cur) items.push(cur);
+        cur = { path: line.slice("worktree ".length).trim() };
+      } else if (cur && line.startsWith("branch refs/heads/")) {
+        cur.branch = line.slice("branch refs/heads/".length).trim();
+      }
+    }
+    if (cur) items.push(cur);
+    return items;
+  }
+
+  private verifyTaskWorktree(dir: string | undefined, t: Task): string {
+    const wt = t.worktree ?? "";
+    const active = dir && wt && existsSync(wt)
+      ? this.listWorktrees(dir).find((entry) => this.pathsEqual(entry.path, wt))
+      : undefined;
+    if (!active) {
+      throw new Error(`Không tìm thấy worktree Git của ${t.id} (${wt}). Hãy mở lại worktree trước khi tiếp tục.`);
+    }
+    if (!active.branch || active.branch !== t.branch?.trim()) {
+      throw new Error(
+        `Worktree của ${t.id} (${wt}) đang ở ${active.branch ?? "detached HEAD"}; cần checkout nhánh ${t.branch ?? "của task"}.`
+      );
+    }
+    return wt;
+  }
+
+  private checkCleanWorktree(t: Task, wt: string, cleanupRepo?: string): void {
+    const args = ["status", "--porcelain", "--untracked-files=all"];
+    if (cleanupRepo) args.push("--ignored=matching");
+    const status = this.git(wt, args);
+    if (!status.ok) {
+      throw new Error(status.stderr || `Không thể kiểm tra trạng thái worktree của ${t.id} (${wt}).`);
+    }
+    if (!status.stdout) return;
+
+    if (cleanupRepo && /^!! node_modules\/?$/.test(status.stdout) && this.sharedModulesLink(cleanupRepo, wt)) {
+      return;
+    }
+    throw new Error(
+      `Worktree của ${t.id} còn thay đổi chưa commit hoặc file cục bộ (${wt}). Hãy lưu lại trước khi tiếp tục.`
+    );
+  }
+
+  private sharedModulesLink(dir: string, wt: string): string | undefined {
+    const link = path.join(wt, "node_modules");
+    const target = path.join(dir, "node_modules");
+    if (!lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink() || !existsSync(link) || !existsSync(target)) {
+      return;
+    }
+    return this.pathsEqual(realpathSync(link), realpathSync(target)) ? link : undefined;
+  }
+
   /**
-   * Approves a task: checks out `task.branch` (creating it if needed), stages and commits
-   * any pending changes using `task.commitMessage` (fallback `<id>: <title>`), then moves
-   * the task to the done column.
+   * Ensures an isolated Git worktree exists for `t` under `.agent-kanban/worktrees/<id>`.
+   * Handles stale worktree pruning, `.git/info/exclude`, duplicate-branch protection,
+   * auto-committing dirty parent/previous subtask worktrees, and linking `node_modules`.
+   */
+  ensureTaskWorktree(t: Task): { worktree: string; branch: string; baseBranch: string; created: boolean } {
+    const dir = this.kdb.projects().find((p) => p.id === this.pid)?.dir;
+    if (!dir || !this.git(dir, ["rev-parse", "--is-inside-work-tree"]).ok) {
+      throw new Error("Thư mục dự án không phải là repo Git hợp lệ nên không thể tạo worktree.");
+    }
+
+    const branch = t.branch?.trim() || `task/${t.id.toLowerCase()}`;
+    this.validateBranchName(branch);
+
+    this.git(dir, ["worktree", "prune"]);
+    this.ensureGitInfoExclude(dir, ".agent-kanban/worktrees/");
+
+    const baseBranch = this.resolveParentBranch({ ...t, branch });
+    const expectedPath = path.join(dir, ".agent-kanban", "worktrees", t.id);
+    const worktrees = this.listWorktrees(dir);
+    const conflict = worktrees.find((w) => w.branch === branch);
+    if (conflict) {
+      if (this.pathsEqual(conflict.path, expectedPath) && existsSync(expectedPath)) {
+        if (t.worktree !== expectedPath || t.branch !== branch) {
+          this.db
+            .query(`UPDATE tasks SET branch=?, worktree=?, updated=? WHERE project=? AND id=?`)
+            .run(branch, expectedPath, Date.now(), this.pid, t.id);
+        }
+        return { worktree: expectedPath, branch, baseBranch, created: false };
+      }
+      if (this.pathsEqual(conflict.path, dir)) {
+        throw new Error(
+          `Nhánh "${branch}" đang được checkout ở thư mục repo chính; hãy chuyển repo chính về nhánh gốc hoặc dùng tên nhánh khác.`
+        );
+      }
+      throw new Error(`Nhánh "${branch}" đang được checkout tại worktree khác (${conflict.path}).`);
+    }
+
+    if (t.parent) {
+      const sourceWt = worktrees.find((w) => w.branch === baseBranch);
+      if (sourceWt && existsSync(sourceWt.path)) {
+        const dirty = this.git(sourceWt.path, ["status", "--porcelain"]);
+        if (!dirty.ok) throw new Error(dirty.stderr || `Không thể kiểm tra nhánh mẹ "${baseBranch}".`);
+        if (dirty.stdout.length > 0) {
+          const all = this.tasks();
+          const sourceTask =
+            all.find((x) => x.branch?.trim() === baseBranch) ?? getTask(this.db, this.pid, t.parent);
+          const msg = (sourceTask.commitMessage ?? "").trim() || `${sourceTask.id}: ${sourceTask.title}`;
+          const add = this.git(sourceWt.path, ["add", "-A"]);
+          if (!add.ok) throw new Error(add.stderr || `Không thể stage thay đổi ở nhánh mẹ "${baseBranch}".`);
+          const cm = this.git(sourceWt.path, ["commit", "-m", msg]);
+          if (!cm.ok) {
+            throw new Error(cm.stderr || `Không thể tự commit nhánh mẹ "${baseBranch}" trước khi tách worktree.`);
+          }
+        }
+      }
+    }
+
+    mkdirSync(path.dirname(expectedPath), { recursive: true });
+    const branchExists = this.git(dir, ["rev-parse", "--verify", branch]).ok;
+    if (branchExists) {
+      const addRes = this.git(dir, ["worktree", "add", expectedPath, branch]);
+      if (!addRes.ok) {
+        throw new Error(addRes.stderr || `Không thể tạo worktree cho nhánh "${branch}".`);
+      }
+    } else {
+      if (!this.git(dir, ["rev-parse", "--verify", baseBranch]).ok) {
+        throw new Error(`Nhánh gốc "${baseBranch}" không tồn tại trong repo Git.`);
+      }
+      const addRes = this.git(dir, ["worktree", "add", "-b", branch, expectedPath, baseBranch]);
+      if (!addRes.ok) {
+        throw new Error(addRes.stderr || `Không thể tạo worktree "${branch}" từ "${baseBranch}".`);
+      }
+    }
+
+    const srcModules = path.join(dir, "node_modules");
+    const dstModules = path.join(expectedPath, "node_modules");
+    if (existsSync(srcModules) && !existsSync(dstModules)) {
+      try {
+        symlinkSync(srcModules, dstModules, process.platform === "win32" ? "junction" : "dir");
+      } catch {
+        // best-effort; ignore if symlink/junction is blocked
+      }
+    }
+
+    this.db
+      .query(`UPDATE tasks SET branch=?, worktree=?, updated=? WHERE project=? AND id=?`)
+      .run(branch, expectedPath, Date.now(), this.pid, t.id);
+    return { worktree: expectedPath, branch, baseBranch, created: true };
+  }
+
+  private removeTaskWorktree(t: Task): string | undefined {
+    const wt = (t.worktree ?? "").trim();
+    if (!wt) return;
+    const dir = this.kdb.projects().find((p) => p.id === this.pid)?.dir;
+    if (!dir || !this.git(dir, ["rev-parse", "--is-inside-work-tree"]).ok) {
+      return existsSync(wt) ? `Không thể mở repo để dọn worktree của ${t.id} (${wt}).` : undefined;
+    }
+
+    if (existsSync(wt)) {
+      try {
+        this.checkCleanWorktree(t, this.verifyTaskWorktree(dir, t), dir);
+        // Git for Windows can leave the junction and its enclosing directory behind.
+        const link = this.sharedModulesLink(dir, wt);
+        if (link) unlinkSync(link);
+      } catch (err) {
+        return (err as Error).message;
+      }
+      const rm = this.git(dir, ["worktree", "remove", wt]);
+      if (!rm.ok || existsSync(wt)) {
+        return `Không thể tự xóa thư mục worktree (${wt}): ${rm.stderr || "đang có tiến trình mở"}`;
+      }
+    }
+    this.git(dir, ["worktree", "prune"]);
+  }
+
+  /**
+   * Approves a task: if the task has an active worktree, commits inside that worktree without
+   * altering the main repository's HEAD; otherwise checks out `task.branch` in the main repo
+   * and commits pending changes using `task.commitMessage` (fallback `<id>: <title>`).
    */
   approveTask(
     who: string,
@@ -1373,32 +1652,37 @@ export class ProjectStore {
     let commitMessage: string | undefined;
 
     const dir = this.kdb.projects().find((p) => p.id === this.pid)?.dir;
-    if (dir && this.git(dir, ["rev-parse", "--is-inside-work-tree"]).ok) {
-      const targetBranch = (t.branch ?? "").trim();
-      if (targetBranch) {
-        this.ensureTaskBranch(t);
-        const headBranch = this.git(dir, ["rev-parse", "--abbrev-ref", "HEAD"]);
-        if (headBranch.ok && headBranch.stdout !== targetBranch) {
-          const co = this.git(dir, ["checkout", targetBranch]);
-          if (!co.ok) {
-            throw new Error(co.stderr || `git checkout ${targetBranch} failed`);
+    const gitCwd = t.worktree ? this.verifyTaskWorktree(dir, t) : dir;
+
+    if (gitCwd && (t.worktree || this.git(gitCwd, ["rev-parse", "--is-inside-work-tree"]).ok)) {
+      if (!t.worktree) {
+        const targetBranch = (t.branch ?? "").trim();
+        if (targetBranch) {
+          this.ensureTaskBranch(t);
+          const headBranch = this.git(gitCwd, ["rev-parse", "--abbrev-ref", "HEAD"]);
+          if (headBranch.ok && headBranch.stdout !== targetBranch) {
+            const co = this.git(gitCwd, ["checkout", targetBranch]);
+            if (!co.ok) {
+              throw new Error(co.stderr || `git checkout ${targetBranch} failed`);
+            }
           }
         }
       }
 
-      const st = this.git(dir, ["status", "--porcelain"]);
+      const st = this.git(gitCwd, ["status", "--porcelain"]);
+      if (!st.ok) throw new Error(st.stderr || "git status failed");
       if (st.stdout.length > 0) {
-        const add = this.git(dir, ["add", "-A"]);
+        const add = this.git(gitCwd, ["add", "-A"]);
         if (!add.ok) {
           throw new Error(add.stderr || "git add failed");
         }
         commitMessage = (t.commitMessage ?? "").trim() || `${t.id}: ${t.title}`;
-        const commit = this.git(dir, ["commit", "-m", commitMessage]);
+        const commit = this.git(gitCwd, ["commit", "-m", commitMessage]);
         if (!commit.ok) {
           throw new Error(commit.stderr || commit.stdout || "git commit failed");
         }
         committed = true;
-        const head = this.git(dir, ["rev-parse", "--short", "HEAD"]);
+        const head = this.git(gitCwd, ["rev-parse", "--short", "HEAD"]);
         if (head.ok && head.stdout) {
           commitHash = head.stdout;
         }
@@ -1415,46 +1699,79 @@ export class ProjectStore {
   }
 
   /** Merges `task.branch` into the project's `baseBranch` when `allowMergeToBase` is enabled. */
-  mergeTask(who: string, id: string): { branch: string; baseBranch: string; merged: boolean } {
+  mergeTask(
+    who: string,
+    id: string
+  ): {
+    branch: string;
+    baseBranch: string;
+    merged: boolean;
+    alreadyUpToDate?: boolean;
+    cleanupWarning?: string;
+  } {
     const st = getSettings(this.db, this.pid);
     if (!st.allowMergeToBase) {
-      throw new Error('setting "Được merge vào nhánh gốc" is disabled');
+      throw new Error('Chức năng "Được merge vào nhánh gốc" đang tắt trong Cài đặt.');
     }
     const t = getTask(this.db, this.pid, id);
+    if (t.merged) {
+      throw new Error(`Task ${t.id} đã được merge trước đó rồi.`);
+    }
     const branch = (t.branch ?? "").trim();
     if (!branch) {
-      throw new Error(`${t.id} has no branch configured`);
+      throw new Error(`Task ${t.id} chưa được gán nhánh Git nên không thể merge.`);
     }
     const baseBranch = (st.baseBranch ?? "").trim() || "main";
     const dir = this.kdb.projects().find((p) => p.id === this.pid)?.dir;
     if (!dir || !this.git(dir, ["rev-parse", "--is-inside-work-tree"]).ok) {
-      throw new Error("project directory is not a git repository");
+      throw new Error("Thư mục dự án không phải là repo Git hợp lệ.");
+    }
+
+    if (t.worktree) {
+      this.checkCleanWorktree(t, this.verifyTaskWorktree(dir, t));
     }
 
     const status = this.git(dir, ["status", "--porcelain"]);
     if (status.stdout.length > 0) {
-      throw new Error("working tree has uncommitted changes; commit or stash before merging");
+      throw new Error(
+        "Working tree đang có thay đổi chưa commit; vui lòng commit hoặc stash trước khi merge."
+      );
     }
     if (!this.git(dir, ["rev-parse", "--verify", baseBranch]).ok) {
-      throw new Error(`base branch ${baseBranch} does not exist`);
+      throw new Error(`Nhánh gốc "${baseBranch}" không tồn tại trong repo Git.`);
     }
     if (!this.git(dir, ["rev-parse", "--verify", branch]).ok) {
-      throw new Error(`task branch ${branch} does not exist`);
+      throw new Error(`Nhánh "${branch}" của task không tồn tại trong repo Git.`);
     }
 
     const checkout = this.git(dir, ["checkout", baseBranch]);
     if (!checkout.ok) {
-      throw new Error(checkout.stderr || `git checkout ${baseBranch} failed`);
+      throw new Error(checkout.stderr || `Không thể chuyển sang nhánh gốc "${baseBranch}".`);
     }
     const merge = this.git(dir, ["merge", branch]);
     if (!merge.ok) {
       this.git(dir, ["merge", "--abort"]);
-      throw new Error(merge.stderr || merge.stdout || `git merge ${branch} failed`);
+      throw new Error(
+        `Xung đột (conflict) khi merge "${branch}" vào "${baseBranch}". Hệ thống đã tự động hủy merge để giữ repo sạch.`
+      );
     }
 
-    this.write(who, "ui", () => ({
-      event: { action: "merged", taskId: t.id, detail: `${branch} → ${baseBranch}` },
-    }));
-    return { branch, baseBranch, merged: true };
+    const alreadyUpToDate = /already up[- ]to[- ]date/i.test(merge.stdout);
+    const cleanupWarning = this.removeTaskWorktree(t);
+    this.write(who, "ui", () => {
+      this.db
+        .query(`UPDATE tasks SET merged=1, worktree=?, updated=? WHERE project=? AND id=?`)
+        .run(cleanupWarning ? t.worktree ?? "" : "", Date.now(), this.pid, t.id);
+      return {
+        event: { action: "merged", taskId: t.id, detail: `${branch} → ${baseBranch}` },
+      };
+    });
+    return {
+      branch,
+      baseBranch,
+      merged: true,
+      ...(alreadyUpToDate ? { alreadyUpToDate: true } : {}),
+      ...(cleanupWarning ? { cleanupWarning } : {}),
+    };
   }
 }

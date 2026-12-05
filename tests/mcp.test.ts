@@ -179,6 +179,36 @@ async function mcpRpc(
 }
 
 describe("MCP Streamable HTTP endpoint", () => {
+  test("start_task leaves the task untouched when worktree setup fails", async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "ak-mcp-"));
+    const db = KanbanDB.open(path.join(dir, "k.db"), "me");
+    try {
+      db.addProject("Demo", "");
+      const s = db.project("demo");
+      s.saveSettings("me", { ...s.meta().settings, useWorktrees: true });
+      const task = s.createTask("me", "ui", { title: "Start with a worktree" });
+      const app = createApp(db, { defaultProject: "demo", version: "0.1.0", baseURL: "http://127.0.0.1:7777" });
+      const url = "http://127.0.0.1:7777/mcp?agent=codex&project=demo";
+      const args = { name: "start_task", arguments: { id: task.id, note: "Starting implementation" } };
+
+      const failed = await mcpRpc(app, url, "tools/call", args);
+      expect(failed.result?.isError).toBe(true);
+      expect(failed.result?.content?.[0].text).toContain("repo Git hợp lệ");
+      expect(s.task(task.id)).toEqual(task);
+
+      s.saveSettings("me", { ...s.meta().settings, useWorktrees: false });
+      const retry = await mcpRpc(app, url, "tools/call", args);
+      expect(retry.result?.content?.[0].text).toContain(`Started ${task.id}`);
+      const started = s.task(task.id);
+      expect(started.assignee).toBe("codex");
+      expect(started.column).toBe("doing");
+      expect(started.comments.map((comment) => comment.text)).toEqual(["Starting implementation"]);
+    } finally {
+      db.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("handles initialize, tools/list, 4-call agent loop, guardrails, and prompts", async () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "ak-mcp-"));
     const db = KanbanDB.open(path.join(dir, "k.db"), "me");

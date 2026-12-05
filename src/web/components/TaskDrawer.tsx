@@ -177,6 +177,7 @@ export function TaskDrawer() {
                   <Show
                     when={
                       boardState.settings.allowMergeToBase &&
+                      !t().merged &&
                       t().column === doneColumn(boardState.columns)?.id
                     }
                   >
@@ -232,10 +233,19 @@ export function TaskDrawer() {
                         <input
                           class="inp git-inp"
                           placeholder="feat/ten-nhanh"
+                          readonly={Boolean(t().worktree)}
                           value={t().branch ?? ""}
                           onChange={(e) => patchField(t().id, { branch: e.currentTarget.value })}
                         />
                       </div>
+                      <Show when={t().worktree}>
+                        {(wt) => (
+                          <div class="git-row">
+                            <span class="git-lbl">Worktree</span>
+                            <input class="inp git-inp" readonly value={wt()} />
+                          </div>
+                        )}
+                      </Show>
                       <div class="git-row">
                         <span class="git-lbl">Commit msg</span>
                         <textarea

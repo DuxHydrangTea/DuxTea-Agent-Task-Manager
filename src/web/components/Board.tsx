@@ -250,6 +250,7 @@ export function Board() {
                               col.id === "review" ||
                               col.role === "review" ||
                               (boardState.settings.allowMergeToBase &&
+                                !t.merged &&
                                 (col.id === doneColumn(boardState.columns)?.id || col.role === "done"))
                             }
                           >
@@ -310,6 +311,7 @@ export function Board() {
                                 <Show
                                   when={
                                     boardState.settings.allowMergeToBase &&
+                                    !t.merged &&
                                     (col.id === doneColumn(boardState.columns)?.id || col.role === "done")
                                   }
                                 >

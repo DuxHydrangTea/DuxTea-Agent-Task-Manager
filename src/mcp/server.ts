@@ -283,6 +283,7 @@ export function createMcpServer(
         "Tasks can have sub-tasks one level deep (parent on create_task/update_task). Work on the sub-tasks; a parent can't be finished while any is open.\n" +
         "For non-trivial work, attach an implementation plan with set_plan before coding; a human approves it on the board, so build only once get_plan says approved.\n" +
         "Every result includes the task url; share it with the user. Columns and labels accept names in any case; ids accept 12 or KB-12. " +
+        "When a task has a worktree path, perform all file edits and test runs inside that worktree directory instead of the main repository root. " +
         "Tasks marked human-only are not yours: they are hidden from list_tasks and read-only. If a call returns permission denied, don't retry; tell the user.",
     }
   );
@@ -554,6 +555,7 @@ export function createMcpServer(
         const out: string[] = [line(t, 0), `${link}${t.id}`];
         if (t.link) out.push(`link: ${t.link}`);
         if (t.branch) out.push(`branch: ${t.branch} (base: ${s.resolveParentBranch(t)})`);
+        if (t.worktree) out.push(`worktree: ${t.worktree}`);
         if (t.commitMessage) out.push(`commit: ${t.commitMessage}`);
         if (t.plan) out.push(`plan: v${t.planVersion ?? 0} ${t.planStatus} (get_plan to read it)`);
         const parent = all.find((p) => p.id === t.parent);
@@ -767,27 +769,15 @@ export function createMcpServer(
         const b = meta();
         const tid = idOf(b, args.id);
         guard(b, tid, "edit", "move");
-        let t = s.task(tid);
-        if (t.assignee && t.assignee !== agent) {
-          throw new Error(
-            `${t.id} is assigned to ${t.assignee}; ask the user before taking it over`
-          );
-        }
         const doing = colByRole(b.columns, "in_progress");
         if (!doing) {
           throw new Error("this board has no in-progress column; use move_task");
         }
-        if (t.assignee !== agent) {
-          t = s.updateTask(agent, "mcp", { id: t.id, assignee: agent });
-        }
-        if (t.column !== doing.id) {
-          t = s.moveTask(agent, "mcp", { id: t.id, column: doing.id });
-        }
-        if (args.note?.trim() && b.settings.perms.comment) {
-          s.addComment(agent, "mcp", { id: t.id, text: args.note });
-        }
-        t = s.task(t.id);
-        return textResult(taskStatus("Started", t, b));
+        const note = args.note?.trim() && b.settings.perms.comment ? args.note : undefined;
+        const { task, worktreeInfo } = s.startTask(agent, tid, doing.id, note);
+        return textResult(
+          taskStatus("Started", task, b) + (worktreeInfo ? `\nworktree: ${worktreeInfo}` : "")
+        );
       } catch (err) {
         return errorResult(err);
       }
