@@ -204,3 +204,14 @@ export interface SearchHit {
   where?: string;
   snippet?: string;
 }
+
+export interface TaskGitStatus {
+  branch?: string;
+  baseBranch: string;
+  commit?: string;
+  dirty?: boolean;
+  merged?: boolean;
+  upstream?: string;
+  ahead?: number;
+  problem?: "no_branch" | "no_repo" | "missing_branch";
+}

@@ -20,6 +20,7 @@ import {
 } from "../state/board";
 import { CommentBubble } from "./CommentBubble";
 import { MarkdownView } from "./MarkdownView";
+import { TaskGitStatusView } from "./TaskGitStatus";
 import { planStatusLabel, priorityLabel } from "../lib/vi";
 import { animateApproveAction, animateCheckPop, animatePanelIn } from "../state/motion";
 
@@ -256,6 +257,7 @@ export function TaskDrawer() {
                           onChange={(e) => patchField(t().id, { commitMessage: e.currentTarget.value })}
                         />
                       </div>
+                      <TaskGitStatusView task={t()} />
                     </div>
 
                     <div class="d-sec" data-anim-section>

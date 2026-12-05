@@ -16,6 +16,7 @@ import type {
 } from "../shared/types";
 import type { KanbanDB } from "../store/db";
 import type { ProjectStore } from "../store/store";
+import { readTaskGitStatus } from "../store/git-status";
 import { serveStaticAsset } from "./assets";
 import { localOnly } from "./middleware";
 import { SSEHub } from "./sse";
@@ -279,6 +280,21 @@ export function createApp(db?: KanbanDB, options: AppOptions = {}): Hono {
         }
       }
       return c.json(board);
+    } catch (err) {
+      return c.json({ error: (err as Error).message }, 400);
+    }
+  });
+
+  app.get("/api/p/:pid/tasks/:id/git", async (c) => {
+    try {
+      const pid = c.req.param("pid");
+      const store = db.project(pid);
+      const project = db.projects().find((p) => p.id === pid);
+      const task = store.task(c.req.param("id"));
+      const baseBranch = store.meta().settings.baseBranch?.trim() || "main";
+      const status = await readTaskGitStatus(project?.dir, task.branch?.trim(), baseBranch);
+      c.header("Cache-Control", "no-store");
+      return c.json(status);
     } catch (err) {
       return c.json({ error: (err as Error).message }, 400);
     }

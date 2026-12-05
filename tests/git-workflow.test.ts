@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import os from "node:os";
 import path from "node:path";
 import { KanbanDB } from "../src/store/db";
+import { createApp } from "../src/server/app";
 
 function git(cwd: string, ...args: string[]): string {
   const res = Bun.spawnSync(["git", ...args], { cwd });
@@ -24,6 +25,46 @@ function initTempGitRepo(): string {
 }
 
 describe("Git branch, approveTask, and mergeTask workflow", () => {
+  test("reports real Git state and locally unpushed commits through the task endpoint", async () => {
+    const repoDir = initTempGitRepo();
+    const db = KanbanDB.open(":memory:", "me");
+    try {
+      db.addProject("Demo", repoDir);
+      const store = db.project("demo");
+      const task = store.createTask("me", "ui", { title: "Check Git", branch: "feature" });
+      const app = createApp(db);
+      const url = `http://127.0.0.1:7777/api/p/demo/tasks/${task.id}/git`;
+      const status = async () => {
+        const res = await app.request(url);
+        expect(res.status).toBe(200);
+        return res.json();
+      };
+
+      expect(await status()).toMatchObject({ problem: "missing_branch" });
+      git(repoDir, "switch", "-c", "feature");
+      expect(await status()).toMatchObject({ merged: true, dirty: false });
+      expect(await status()).not.toHaveProperty("ahead");
+
+      git(repoDir, "remote", "add", "origin", repoDir);
+      git(repoDir, "update-ref", "refs/remotes/origin/feature", "HEAD");
+      git(repoDir, "branch", "--set-upstream-to=origin/feature", "feature");
+      git(repoDir, "commit", "--allow-empty", "-m", "local change");
+      writeFileSync(path.join(repoDir, "draft.txt"), "draft");
+      expect(await status()).toMatchObject({
+        branch: "feature",
+        baseBranch: "main",
+        commit: git(repoDir, "rev-parse", "--short", "HEAD"),
+        merged: false,
+        dirty: true,
+        upstream: "origin/feature",
+        ahead: 1,
+      });
+    } finally {
+      db.close();
+      rmSync(repoDir, { recursive: true, force: true });
+    }
+  }, 20_000);
+
   test("validates branch names, resolves hierarchical branches, and auto-commits parent before subtask branch", () => {
     const repoDir = initTempGitRepo();
     const dbDir = mkdtempSync(path.join(os.tmpdir(), "duxtea-db-"));

@@ -32,6 +32,7 @@ import {
 } from "../state/motion";
 import { Avatar } from "./Icon";
 import { priorityLabel } from "../lib/vi";
+import { TaskGitStatusView } from "./TaskGitStatus";
 
 export function Board() {
   const [dragId, setDragId] = createSignal<string | null>(null);
@@ -207,6 +208,9 @@ export function Board() {
                           </div>
 
                           <div class="title">{t.title}</div>
+                          <Show when={t.branch || t.merged}>
+                            <TaskGitStatusView task={t} compact />
+                          </Show>
 
                           <Show when={subs().length > 0}>
                             <div class="subs">

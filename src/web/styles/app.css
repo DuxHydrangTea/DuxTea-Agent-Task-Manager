@@ -2230,6 +2230,31 @@ input.toggle:checked::after {
   line-height: 1.45;
 }
 
+.task-git-card,
+.task-git-details {
+  display: grid;
+  gap: 5px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.task-git-card {
+  margin-top: 6px;
+  font-size: 11px;
+}
+
+.task-git-details dl {
+  display: grid;
+  grid-template-columns: minmax(6rem, 1fr) 2fr;
+  gap: 5px 10px;
+  margin: 4px 0;
+}
+
+.task-git-details dd {
+  margin: 0;
+  color: var(--text);
+}
+
 .c-foot {
   display: flex;
   align-items: center;
