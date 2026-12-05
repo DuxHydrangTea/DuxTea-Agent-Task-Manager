@@ -40,6 +40,7 @@ import type {
   Task,
   TaskInput,
   TaskPatch,
+  TaskWorktreeStatus,
 } from "../shared/types";
 import type { KanbanDB } from "./db";
 import { setPlanOnStore } from "./plans";
@@ -936,8 +937,7 @@ export class ProjectStore {
       const dir = this.kdb.projects().find((p) => p.id === this.pid)?.dir;
       for (const target of cleanupTargets) {
         if (target.worktree && existsSync(target.worktree)) {
-          const wt = this.verifyTaskWorktree(dir, target);
-          this.checkCleanWorktree(target, wt, dir);
+          this.checkWorktreeCleanup(dir, target);
         }
       }
       for (const target of cleanupTargets) {
@@ -1448,13 +1448,12 @@ export class ProjectStore {
     }
   }
 
-  private listWorktrees(dir: string): Array<{ path: string; branch?: string }> {
-    const res = this.git(dir, ["worktree", "list", "--porcelain"]);
+  private listWorktrees(dir: string): Array<{ path: string; branch?: string; locked?: boolean }> {
+    const res = this.git(dir, ["worktree", "list", "--porcelain", "-z"]);
     if (!res.ok || !res.stdout) return [];
-    const items: Array<{ path: string; branch?: string }> = [];
-    let cur: { path: string; branch?: string } | null = null;
-    for (const raw of res.stdout.split(/\r?\n/)) {
-      const line = raw.trim();
+    const items: Array<{ path: string; branch?: string; locked?: boolean }> = [];
+    let cur: (typeof items)[number] | null = null;
+    for (const line of res.stdout.split("\0")) {
       if (!line) {
         if (cur) {
           items.push(cur);
@@ -1466,17 +1465,36 @@ export class ProjectStore {
         if (cur) items.push(cur);
         cur = { path: line.slice("worktree ".length).trim() };
       } else if (cur && line.startsWith("branch refs/heads/")) {
-        cur.branch = line.slice("branch refs/heads/".length).trim();
+        cur.branch = line.slice("branch refs/heads/".length);
+      } else if (cur && (line === "locked" || line.startsWith("locked "))) {
+        cur.locked = true;
       }
     }
     if (cur) items.push(cur);
     return items;
   }
 
-  private verifyTaskWorktree(dir: string | undefined, t: Task): string {
+  worktreeStatuses(): TaskWorktreeStatus[] {
+    const tasks = this.tasks().filter((t) => t.worktree);
+    if (tasks.length === 0) return [];
+    const dir = this.kdb.projects().find((p) => p.id === this.pid)?.dir;
+    const registered = dir ? this.listWorktrees(dir) : [];
+    return tasks.map((t) => {
+      const wt = t.worktree!;
+      const row: TaskWorktreeStatus = { taskId: t.id, title: t.title, path: wt, branch: t.branch };
+      try {
+        this.checkWorktreeCleanup(dir, t, registered);
+      } catch (err) {
+        row.blocker = (err as Error).message;
+      }
+      return row;
+    });
+  }
+
+  private findTaskWorktree(dir: string | undefined, t: Task, registered?: ReturnType<ProjectStore["listWorktrees"]>) {
     const wt = t.worktree ?? "";
     const active = dir && wt && existsSync(wt)
-      ? this.listWorktrees(dir).find((entry) => this.pathsEqual(entry.path, wt))
+      ? (registered ?? this.listWorktrees(dir)).find((entry) => this.pathsEqual(entry.path, wt))
       : undefined;
     if (!active) {
       throw new Error(`Không tìm thấy worktree Git của ${t.id} (${wt}). Hãy mở lại worktree trước khi tiếp tục.`);
@@ -1486,7 +1504,21 @@ export class ProjectStore {
         `Worktree của ${t.id} (${wt}) đang ở ${active.branch ?? "detached HEAD"}; cần checkout nhánh ${t.branch ?? "của task"}.`
       );
     }
-    return wt;
+    return active;
+  }
+
+  private verifyTaskWorktree(dir: string | undefined, t: Task): string {
+    return this.findTaskWorktree(dir, t).path;
+  }
+
+  private checkWorktreeCleanup(
+    dir: string | undefined,
+    t: Task,
+    registered?: ReturnType<ProjectStore["listWorktrees"]>,
+  ): void {
+    const active = this.findTaskWorktree(dir, t, registered);
+    if (active.locked) throw new Error(`Worktree của ${t.id} đang bị khóa trong Git.`);
+    this.checkCleanWorktree(t, active.path, dir);
   }
 
   private checkCleanWorktree(t: Task, wt: string, cleanupRepo?: string): void {
@@ -1616,7 +1648,7 @@ export class ProjectStore {
 
     if (existsSync(wt)) {
       try {
-        this.checkCleanWorktree(t, this.verifyTaskWorktree(dir, t), dir);
+        this.checkWorktreeCleanup(dir, t);
         // Git for Windows can leave the junction and its enclosing directory behind.
         const link = this.sharedModulesLink(dir, wt);
         if (link) unlinkSync(link);

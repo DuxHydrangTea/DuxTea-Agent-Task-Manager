@@ -300,6 +300,16 @@ export function createApp(db?: KanbanDB, options: AppOptions = {}): Hono {
     }
   });
 
+  app.get("/api/p/:pid/worktrees", (c) => {
+    try {
+      const store = db.project(c.req.param("pid"));
+      c.header("Cache-Control", "no-store");
+      return c.json(store.worktreeStatuses());
+    } catch (err) {
+      return c.json({ error: (err as Error).message }, 400);
+    }
+  });
+
   app.post("/api/p/:pid/:op", async (c) => {
     let store: ProjectStore;
     try {

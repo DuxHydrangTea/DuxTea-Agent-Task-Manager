@@ -215,3 +215,11 @@ export interface TaskGitStatus {
   ahead?: number;
   problem?: "no_branch" | "no_repo" | "missing_branch";
 }
+
+export interface TaskWorktreeStatus {
+  taskId: string;
+  title: string;
+  path: string;
+  branch?: string;
+  blocker?: string;
+}

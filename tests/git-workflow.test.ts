@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { KanbanDB } from "../src/store/db";
 import { createApp } from "../src/server/app";
+import type { TaskWorktreeStatus } from "../src/shared/types";
 
 function git(cwd: string, ...args: string[]): string {
   const res = Bun.spawnSync(["git", ...args], { cwd });
@@ -185,7 +186,7 @@ describe("Git branch, approveTask, and mergeTask workflow", () => {
     }
   }, 20_000);
 
-  test("parallel git worktree lifecycle: isolation, branch checks, safe deletion, and merge cleanup", () => {
+  test("parallel git worktree lifecycle: isolation, branch checks, safe deletion, and merge cleanup", async () => {
     const repoDir = initTempGitRepo();
     const dbDir = mkdtempSync(path.join(os.tmpdir(), "duxtea-db-"));
     const db = KanbanDB.open(path.join(dbDir, "k.db"), "me");
@@ -197,6 +198,12 @@ describe("Git branch, approveTask, and mergeTask workflow", () => {
       writeFileSync(path.join(repoDir, "node_modules", "dependency"), "shared");
       db.addProject("Demo", repoDir);
       const s = db.project("demo");
+      const app = createApp(db);
+      const worktreeRows = async (): Promise<TaskWorktreeStatus[]> => {
+        const response = await app.request("http://127.0.0.1:7777/api/p/demo/worktrees");
+        expect(response.status).toBe(200);
+        return response.json() as Promise<TaskWorktreeStatus[]>;
+      };
       const meta = s.meta();
       s.saveSettings("me", {
         ...meta.settings,
@@ -231,9 +238,19 @@ describe("Git branch, approveTask, and mergeTask workflow", () => {
       expect(existsSync(w2.worktree)).toBe(true);
       expect(git(repoDir, "rev-parse", "--abbrev-ref", "HEAD")).toBe("main");
       expect(git(repoDir, "status", "--porcelain")).toBe("");
+      expect((await worktreeRows()).find((row) => row.taskId === t1.id)).toEqual({
+        taskId: t1.id,
+        title: t1.title,
+        branch: w1.branch,
+        path: w1.worktree,
+      });
+      git(repoDir, "worktree", "lock", "--reason", "test lock", w1.worktree);
+      expect((await worktreeRows()).find((row) => row.taskId === t1.id)?.blocker).toContain("đang bị khóa");
+      git(repoDir, "worktree", "unlock", w1.worktree);
 
       expect(() => s.updateTask("me", "ui", { id: t1.id, branch: "feat/other" })).toThrow(/Không thể đổi nhánh/);
       git(w1.worktree, "switch", "-c", "feat/other");
+      expect((await worktreeRows()).find((row) => row.taskId === t1.id)?.blocker).toContain("feat/other");
       expect(() => s.approveTask("me", t1.id)).toThrow(/cần checkout nhánh feat\/wt-1/);
       expect(() => s.mergeTask("me", t1.id)).toThrow(/cần checkout nhánh feat\/wt-1/);
       expect(s.task(t1.id).column).toBe(t1.column);
@@ -272,6 +289,7 @@ describe("Git branch, approveTask, and mergeTask workflow", () => {
       const ignoredFile = path.join(wSub.worktree, "local.env");
       writeFileSync(ignoredFile, "keep this local file");
       expect(() => s.deleteTask("me", "ui", sub.id)).toThrow(/file cục bộ/);
+      expect((await worktreeRows()).find((row) => row.taskId === sub.id)?.blocker).toContain("file cục bộ");
       expect(existsSync(ignoredFile)).toBe(true);
       rmSync(ignoredFile);
       s.deleteTask("me", "ui", sub.id);
@@ -285,6 +303,7 @@ describe("Git branch, approveTask, and mergeTask workflow", () => {
       // 5. Stale worktree directory manually deleted is pruned & recreated cleanly
       rmSync(w2.worktree, { recursive: true, force: true });
       expect(() => s.approveTask("me", t2.id)).toThrow(/Không tìm thấy worktree Git/);
+      expect((await worktreeRows()).find((row) => row.taskId === t2.id)?.blocker).toContain("Không tìm thấy worktree Git");
       const w2Again = s.ensureTaskWorktree(s.task(t2.id));
       expect(w2Again.created).toBe(true);
       expect(existsSync(w2Again.worktree)).toBe(true);

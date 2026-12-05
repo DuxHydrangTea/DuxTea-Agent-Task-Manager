@@ -2255,6 +2255,30 @@ input.toggle:checked::after {
   color: var(--text);
 }
 
+.worktree-header,
+.worktree-path {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.worktree-item > button {
+  align-self: start;
+  white-space: normal;
+  text-align: left;
+}
+
+.worktree-item,
+.worktree-item input {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.worktree-path input {
+  flex: 1;
+}
+
 .c-foot {
   display: flex;
   align-items: center;

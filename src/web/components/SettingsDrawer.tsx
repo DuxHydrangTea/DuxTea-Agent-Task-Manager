@@ -2,10 +2,11 @@ import { For, Show, createEffect, createSignal } from "solid-js";
 import { ACCENTS, PERM_NAMES } from "../../shared/constants";
 import type { Board, Column, Label, Member, Settings } from "../../shared/types";
 import { openConfirm } from "./DialogModal";
-import { boardState, loadBoard, loadProjects, projId, saveAndReload, showToast } from "../state/board";
+import { boardState, loadBoard, loadProjects, openTask, projId, saveAndReload, showToast } from "../state/board";
 import { animatePanelIn, motionEnabled, setMotionEnabled } from "../state/motion";
 import { accentColor, setAccent, setTheme, themeMode } from "../state/theme";
 import { accentLabel, permLabel, roleLabel, themeLabel } from "../lib/vi";
+import { WorktreeDashboard } from "./WorktreeDashboard";
 
 const [settingsOpen, setSettingsOpen] = createSignal(false);
 
@@ -19,13 +20,14 @@ export function closeSettings() {
 
 export { settingsOpen };
 
-type SectionId = "general" | "columns" | "labels" | "members" | "appearance" | "data";
+type SectionId = "general" | "columns" | "labels" | "members" | "appearance" | "data" | "worktrees";
 
 const SECTIONS: ReadonlyArray<{ id: SectionId; label: string }> = [
   { id: "general", label: "Chung" },
   { id: "columns", label: "Cột" },
   { id: "labels", label: "Nhãn" },
   { id: "members", label: "Thành viên & Agent" },
+  { id: "worktrees", label: "Worktree" },
   { id: "appearance", label: "Giao diện" },
   { id: "data", label: "Dữ liệu" },
 ];
@@ -319,6 +321,13 @@ export function SettingsDrawer() {
                   </button>
                 </div>
               </div>
+            </Show>
+
+            <Show when={settingsOpen() && section() === "worktrees"}>
+              <WorktreeDashboard openTask={(id) => {
+                closeSettings();
+                openTask(id);
+              }} />
             </Show>
 
             <Show when={section() === "columns"}>
