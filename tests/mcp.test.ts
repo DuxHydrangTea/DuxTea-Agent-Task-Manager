@@ -181,6 +181,38 @@ async function mcpRpc(
 }
 
 describe("MCP Streamable HTTP endpoint", () => {
+  test("requires finish permission for the merge queue and routes direct completion by branch", async () => {
+    const db = KanbanDB.open(":memory:", "me");
+    try {
+      db.addProject("Demo");
+      const store = db.project("demo");
+      const settings = store.meta().settings;
+      store.saveSettings("me", { ...settings, allowMergeToBase: true });
+      const code = store.createTask("me", "ui", { title: "Code change", branch: "feature", column: "doing" });
+      const branchless = store.createTask("me", "ui", { title: "Already finished", column: "doing" });
+      const app = createApp(db);
+      const url = "http://127.0.0.1:7777/mcp?agent=codex&project=demo";
+      const call = (name: string, args: object) => mcpRpc(app, url, "tools/call", { name, arguments: args });
+
+      const denied = await call("move_task", { id: code.id, column: "pending_merge" });
+      expect(denied.result?.isError).toBe(true);
+      expect(store.task(code.id).column).toBe("doing");
+      store.saveSettings("me", { ...store.meta().settings, perms: { ...settings.perms, finish: true } });
+      const queued = await call("finish_task", { id: code.id, summary: "Verified", done: true });
+      expect(queued.result?.isError).toBeUndefined();
+      expect(store.task(code.id).column).toBe("pending_merge");
+      expect(() => store.createTask("me", "ui", { title: "Skip approval", column: "pending_merge" })).toThrow(/Task mới/);
+      expect(() => store.moveTask("me", "ui", { id: code.id, column: "done" })).toThrow(/Hãy merge nhánh/);
+
+      const finished = await call("finish_task", { id: branchless.id, summary: "Verified", done: true });
+      expect(finished.result?.isError).toBeUndefined();
+      expect(store.task(branchless.id).column).toBe("done");
+      expect(store.counts().open).toBe(1);
+    } finally {
+      db.close();
+    }
+  });
+
   test("only the acquired handoff lease can edit, finish or create related work", async () => {
     const db = KanbanDB.open(":memory:", "me");
     try {

@@ -2,10 +2,13 @@ import { Database } from "bun:sqlite";
 import {
   ROLE_DONE,
   ROLE_CLOSED,
+  ROLE_PENDING_MERGE,
   closedColumn,
   defaultColumns,
   defaultLabels,
   defaultPerms,
+  doneColumn,
+  pendingMergeColumn,
 } from "../shared/constants";
 import { parseSearchQuery, rankSearch, type SearchProjectData } from "../shared/search";
 import type { Column, Event, Project, SearchHit, Settings, Task } from "../shared/types";
@@ -196,6 +199,31 @@ export class KanbanDB {
     }
 
     this.addColumnRoles();
+    this.addPendingMergeColumns();
+  }
+
+  private addPendingMergeColumns(): void {
+    const key = "migrated:pending-merge-column";
+    this.db.transaction(() => {
+      if (this.db.query("SELECT 1 FROM meta WHERE key=?").get(key)) return;
+      for (const { id: pid } of this.projects()) {
+        const cols = getColumns(this.db, pid);
+        const done = doneColumn(cols);
+        if (!done || cols.some((c) => c.role === ROLE_PENDING_MERGE)) continue;
+        const existing = cols.find((c) => !c.role && c.id !== done.id && c.name.trim().toLowerCase() === "chờ merge");
+        if (existing) {
+          this.db.query("UPDATE columns SET role=? WHERE project=? AND id=?").run(ROLE_PENDING_MERGE, pid, existing.id);
+          continue;
+        }
+        let id = ROLE_PENDING_MERGE;
+        for (let suffix = 2; cols.some((c) => c.id === id); suffix++) id = `${ROLE_PENDING_MERGE}-${suffix}`;
+        const row = this.db.query<{ pos: number }, [string, string]>("SELECT pos FROM columns WHERE project=? AND id=?")
+          .get(pid, done.id)!;
+        this.db.query("UPDATE columns SET pos=pos+1 WHERE project=? AND pos>=?").run(pid, row.pos);
+        insertColumn(this.db, pid, pendingMergeColumn(id), row.pos);
+      }
+      putMeta(this.db, key, 1);
+    }).immediate();
   }
 
   private addColumnRoles(): void {

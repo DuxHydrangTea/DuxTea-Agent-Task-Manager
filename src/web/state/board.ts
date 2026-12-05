@@ -1,7 +1,7 @@
 import { createSignal } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { openPrompt } from "../components/DialogModal";
-import { ROLE_CLOSED, ROLE_DONE } from "../../shared/constants";
+import { ROLE_CLOSED, doneColumn } from "../../shared/constants";
 import type { Board, Member, ProjectSummary, Task } from "../../shared/types";
 import {
   captureBoardFlip,
@@ -145,12 +145,10 @@ export async function saveAndReload(op: string, body?: unknown) {
 
 export async function approveAndReload(id: string) {
   try {
-    const res = await apiOp<{ committed?: boolean; commitHash?: string }>("approve_task", { id });
-    if (res.committed) {
-      showToast(`Đã duyệt & commit ${res.commitHash ?? ""}`.trim());
-    } else {
-      showToast("Đã duyệt (không có thay đổi mới để commit)");
-    }
+    const res = await apiOp<{ task: Task; commitHash?: string }>("approve_task", { id });
+    const destination = boardState.columns.find((column) => column.id === res.task.column)?.name;
+    const committed = res.commitHash ? ` · commit ${res.commitHash}` : "";
+    showToast(`Đã duyệt${destination ? ` → ${destination}` : ""}${committed}`);
   } catch {
     // toast already shown
   }
@@ -389,12 +387,7 @@ export function labelColor(name: string): string {
 }
 
 export function doneColumnId(): string | undefined {
-  const explicit = boardState.columns.find((c) => c.role === ROLE_DONE);
-  if (explicit) return explicit.id;
-  for (let i = boardState.columns.length - 1; i >= 0; i--) {
-    if (boardState.columns[i].role !== ROLE_CLOSED) return boardState.columns[i].id;
-  }
-  return undefined;
+  return doneColumn(boardState.columns)?.id;
 }
 
 export function isFinished(t: Task): boolean {

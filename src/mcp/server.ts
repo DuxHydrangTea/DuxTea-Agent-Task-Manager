@@ -8,10 +8,11 @@ import {
   PRIORITIES,
   ROLE_CLOSED,
   ROLE_DONE,
+  ROLE_PENDING_MERGE,
   TICKET_STORAGE_FILES,
+  approvedTaskColumn,
   colByRole,
   colRole,
-  doneColumn,
   finishedSet,
   startColumn,
 } from "../shared/constants";
@@ -755,7 +756,7 @@ export function createMcpServer(
           const colId = resolveColumn(b.columns, args.column);
           const colIdx = b.columns.findIndex((c) => c.id === colId);
           const role = colRole(b.columns, colIdx);
-          const perm = role === ROLE_DONE ? "finish" : role === ROLE_CLOSED ? "close" : "move";
+          const perm = role === ROLE_DONE || role === ROLE_PENDING_MERGE ? "finish" : role === ROLE_CLOSED ? "close" : "move";
           guard(b, tid, perm);
           if (perm === "finish") noOpenSubs(tid);
           const t = s.moveTask(agent, "mcp", { id: tid, column: colId, before });
@@ -872,7 +873,7 @@ export function createMcpServer(
     "finish_task",
     {
       description:
-        "Hand finished work back: posts your summary (what changed, how it was verified), sets the PR link, and moves the task to review (or to the done column when done=true and you have the finish permission).",
+        "Hand finished work back to review. With done=true and the finish permission, route tasks with a branch to pending merge when enabled or to done otherwise.",
       inputSchema: FinishInputSchema.extend(HandoffLeasesSchema.shape),
     },
     (args) => {
@@ -880,6 +881,7 @@ export function createMcpServer(
         return withLeases(args, () => {
           const b = meta();
           const tid = idOf(b, args.id);
+          let t = s.task(tid);
           if (!args.summary.trim()) {
             throw new Error("summary is required: what changed and how it was verified");
           }
@@ -887,7 +889,7 @@ export function createMcpServer(
           let target = reviewCol;
           let perms = ["move", "comment"];
           if (args.done || !reviewCol) {
-            target = doneColumn(b.columns);
+            target = approvedTaskColumn(b.columns, b.settings, t);
             perms = ["finish", "comment"];
           }
           const requestedMessage = args.commitMessage?.trim();
@@ -903,7 +905,6 @@ export function createMcpServer(
             }
             throw err;
           }
-          let t = s.task(tid);
           if (t.handoff) {
             const lease = args.leases?.find((candidate) => idOf(b, candidate.id) === tid);
             if (!args.requestId || !lease || !target) {

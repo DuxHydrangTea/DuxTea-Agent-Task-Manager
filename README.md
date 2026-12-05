@@ -30,7 +30,7 @@ bun run dev
 
 | Nhu cầu | Cách thực hiện |
 | --- | --- |
-| Theo dõi tiến độ | Kéo thả thẻ qua **Cần làm**, **Đang làm**, **Chờ duyệt** và **Hoàn thành**. Dùng **Không thực hiện** để đóng việc đã bỏ. |
+| Theo dõi tiến độ | Kéo thả thẻ qua **Cần làm**, **Đang làm** và **Chờ duyệt**. Khi bật merge vào nhánh gốc, task còn nhánh cần merge sẽ qua **Chờ merge** trước khi **Hoàn thành**. Dùng **Không thực hiện** để đóng việc đã bỏ. |
 | Tìm task | Lọc theo nhãn hoặc người phụ trách. Mở tìm kiếm nhanh bằng `Ctrl+K` hoặc `/`. |
 | Duyệt kế hoạch | Đính kèm kế hoạch Markdown hoặc HTML, bình luận theo đoạn và kiểm tra sơ đồ Mermaid. |
 | Làm việc song song | Bật **Dùng Git Worktree riêng cho mỗi task** trong Cài đặt. Agent nhận đường dẫn worktree khi gọi `start_task`. Tùy chọn này cần một repo Git. |

@@ -213,7 +213,7 @@ export function SettingsDrawer() {
                 <div class="field">
                   <span>
                     Được merge vào nhánh gốc{" "}
-                    <small>Hiển thị nút Merge ở các công việc đã hoàn thành</small>
+                    <small>Chuyển task đã duyệt và còn nhánh cần merge sang cột Chờ merge</small>
                   </span>
                   <input
                     type="checkbox"
@@ -385,6 +385,7 @@ export function SettingsDrawer() {
                           }}
                         >
                           <option value="">{roleLabel("")}</option>
+                          <option value="pending_merge">{roleLabel("pending_merge")}</option>
                           <option value="done">{roleLabel("done")}</option>
                           <option value="closed">{roleLabel("closed")}</option>
                         </select>

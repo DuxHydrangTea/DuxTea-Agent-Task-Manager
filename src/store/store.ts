@@ -17,11 +17,15 @@ import {
   PRIORITIES,
   ROLE_CLOSED,
   ROLE_DONE,
+  ROLE_PENDING_MERGE,
+  approvedTaskColumn,
+  canMergeTask,
   colByRole,
   colRole,
   defaultPerms,
   doneColumn,
   finishedSet,
+  needsTaskMerge,
   startColumn,
 } from "../shared/constants";
 import type {
@@ -166,9 +170,9 @@ export function checkRoles(cols: Column[]): void {
   const seen = new Map<string, string>();
   for (const c of cols) {
     if (!c.role) continue;
-    if (c.role !== ROLE_DONE && c.role !== ROLE_CLOSED) {
+    if (c.role !== ROLE_DONE && c.role !== ROLE_CLOSED && c.role !== ROLE_PENDING_MERGE) {
       throw new Error(
-        `column ${JSON.stringify(c.name)}: unknown role ${JSON.stringify(c.role)}; valid: done, closed, or empty`
+        `column ${JSON.stringify(c.name)}: unknown role ${JSON.stringify(c.role)}; valid: done, closed, pending_merge, or empty`
       );
     }
     const other = seen.get(c.role);
@@ -763,7 +767,7 @@ export class ProjectStore {
       let column = input.column ?? "";
       if (!column) {
         column = d.st.defaultCol;
-        if (!d.cols.some((c) => c.id === column)) {
+        if (!d.cols.some((c) => c.id === column && c.role !== ROLE_PENDING_MERGE)) {
           column = startColumn(d.cols)?.id ?? d.cols[0].id;
         }
       }
@@ -786,6 +790,9 @@ export class ProjectStore {
       const link = input.link ?? "";
 
       this.checkCol(d, column);
+      if (d.cols.find((c) => c.id === column)?.role === ROLE_PENDING_MERGE) {
+        throw new Error("Task mới cần qua bước duyệt trước khi vào Chờ merge.");
+      }
       checkPriority(priority);
       this.checkAssignee(d, assignee);
       this.checkLabels(d, labels);
@@ -976,30 +983,40 @@ export class ProjectStore {
       const t = getTask(this.db, this.pid, input.id);
       const from = t.column;
       this.guardHandoffWrite(who, via, input.id);
-      if (from !== input.column) this.protectHandoff(input.id);
-      if (via === "ui" && from !== input.column && colByRole(d.cols, "in_progress")?.id === input.column) {
+      const requested = d.cols.find((column) => column.id === input.column)!;
+      if (requested.role === ROLE_PENDING_MERGE && from !== requested.id && !needsTaskMerge(t, d.st)) {
+        throw new Error("Chỉ task còn nhánh cần merge mới có thể vào cột Chờ merge.");
+      }
+      const destination = from !== requested.id && doneColumn(d.cols)?.id === requested.id
+        ? approvedTaskColumn(d.cols, d.st, t) ?? requested
+        : requested;
+      if (requested.id !== destination.id && from === destination.id) {
+        throw new Error("Hãy merge nhánh để chuyển task sang Hoàn thành.");
+      }
+      if (from !== destination.id) this.protectHandoff(input.id);
+      if (via === "ui" && from !== destination.id && colByRole(d.cols, "in_progress")?.id === destination.id) {
         this.handoffs.reopen(who, t, t.assignee ?? "");
       }
-      t.pos = this.newPos(input.column, input.before ?? "", t.id);
-      t.column = input.column;
+      const before = destination.id === input.column ? input.before ?? "" : "";
+      t.pos = this.newPos(destination.id, before, t.id);
+      t.column = destination.id;
       t.updated = Date.now();
-      const role = colRole(d.cols, d.cols.findIndex((c) => c.id === t.column));
-      if (role === "review" || role === ROLE_DONE) {
+      const role = colRole(d.cols, d.cols.indexOf(destination));
+      if (role === "review" || role === ROLE_DONE || role === ROLE_PENDING_MERGE) {
         t.commitMessage = this.completionCommitMessage(t);
       }
       this.db
         .query(`UPDATE tasks SET col=?,pos=?,updated=?,commit_message=? WHERE project=? AND id=?`)
         .run(t.column, t.pos, t.updated, t.commitMessage ?? "", this.pid, t.id);
 
-      if (from === input.column) {
+      if (from === destination.id) {
         return {
           event: { action: "reordered", taskId: t.id },
           result: t,
         };
       }
-      const colName = d.cols.find((c) => c.id === input.column)?.name ?? input.column;
       return {
-        event: { action: "moved", taskId: t.id, detail: `→ ${colName}` },
+        event: { action: "moved", taskId: t.id, detail: `→ ${destination.name}` },
         result: t,
       };
     });
@@ -1853,8 +1870,8 @@ export class ProjectStore {
     this.protectHandoff(id);
     const t = getTask(this.db, this.pid, id);
     const cols = getColumns(this.db, this.pid);
-    const doneCol = doneColumn(cols);
-    if (!doneCol) {
+    const destination = approvedTaskColumn(cols, getSettings(this.db, this.pid), t);
+    if (!destination) {
       throw new Error("no done column configured");
     }
 
@@ -1901,7 +1918,7 @@ export class ProjectStore {
       }
     }
 
-    const updated = this.moveTask(who, "ui", { id: t.id, column: doneCol.id });
+    const updated = this.moveTask(who, "ui", { id: t.id, column: destination.id });
     return {
       task: updated,
       committed,
@@ -1935,6 +1952,12 @@ export class ProjectStore {
       throw new Error(`Task ${t.id} chưa được gán nhánh Git nên không thể merge.`);
     }
     const baseBranch = (st.baseBranch ?? "").trim() || "main";
+    const cols = getColumns(this.db, this.pid);
+    const done = doneColumn(cols);
+    if (!done) throw new Error("Bảng chưa có cột Hoàn thành.");
+    if (!canMergeTask(cols, st, t) && !(t.column === done.id && needsTaskMerge(t, st))) {
+      throw new Error("Hãy chuyển task sang Chờ merge trước khi merge nhánh.");
+    }
     const dir = this.kdb.projects().find((p) => p.id === this.pid)?.dir;
     if (!dir || !this.git(dir, ["rev-parse", "--is-inside-work-tree"]).ok) {
       throw new Error("Thư mục dự án không phải là repo Git hợp lệ.");
@@ -1945,6 +1968,7 @@ export class ProjectStore {
     }
 
     const status = this.git(dir, ["status", "--porcelain"]);
+    if (!status.ok) throw new Error(status.stderr || "Không kiểm tra được trạng thái repo Git.");
     if (status.stdout.length > 0) {
       throw new Error(
         "Working tree đang có thay đổi chưa commit; vui lòng commit hoặc stash trước khi merge."
@@ -1972,9 +1996,10 @@ export class ProjectStore {
     const alreadyUpToDate = /already up[- ]to[- ]date/i.test(merge.stdout);
     const cleanupWarning = this.removeTaskWorktree(t);
     this.write(who, "ui", () => {
+      const pos = t.column === done.id ? t.pos : this.newPos(done.id, "", t.id);
       this.db
-        .query(`UPDATE tasks SET merged=1, worktree=?, updated=? WHERE project=? AND id=?`)
-        .run(cleanupWarning ? t.worktree ?? "" : "", Date.now(), this.pid, t.id);
+        .query(`UPDATE tasks SET merged=1, worktree=?, col=?, pos=?, updated=? WHERE project=? AND id=?`)
+        .run(cleanupWarning ? t.worktree ?? "" : "", done.id, pos, Date.now(), this.pid, t.id);
       return {
         event: { action: "merged", taskId: t.id, detail: `${branch} → ${baseBranch}` },
       };

@@ -239,7 +239,11 @@ describe("Git branch, approveTask, and mergeTask workflow", () => {
       git(repoDir, "add", "-A");
       git(repoDir, "commit", "-m", "feat: branch change");
 
-      expect(() => s.mergeTask("me", conflictTask.id)).toThrow();
+      expect(() => s.mergeTask("me", conflictTask.id)).toThrow(/Chờ merge/);
+      expect(s.approveTask("me", conflictTask.id).task.column).toBe("pending_merge");
+      expect(() => s.mergeTask("me", conflictTask.id)).toThrow(/Xung đột/);
+      expect(s.task(conflictTask.id)).toMatchObject({ column: "pending_merge" });
+      expect(s.task(conflictTask.id).merged).toBeUndefined();
       expect(git(repoDir, "status", "--porcelain")).toBe("");
     } finally {
       db.close();
@@ -311,11 +315,12 @@ describe("Git branch, approveTask, and mergeTask workflow", () => {
       git(repoDir, "worktree", "unlock", w1.worktree);
 
       expect(() => s.updateTask("me", "ui", { id: t1.id, branch: "feat/other" })).toThrow(/Không thể đổi nhánh/);
+      s.moveTask("me", "ui", { id: t1.id, column: "pending_merge" });
       git(w1.worktree, "switch", "-c", "feat/other");
       expect((await worktreeRows()).find((row) => row.taskId === t1.id)?.blocker).toContain("feat/other");
       expect(() => s.approveTask("me", t1.id)).toThrow(/cần checkout nhánh feat\/wt-1/);
       expect(() => s.mergeTask("me", t1.id)).toThrow(/cần checkout nhánh feat\/wt-1/);
-      expect(s.task(t1.id).column).toBe(t1.column);
+      expect(s.task(t1.id).column).toBe("pending_merge");
       expect(s.task(t1.id).merged).toBeUndefined();
       git(w1.worktree, "switch", w1.branch);
 
@@ -324,7 +329,7 @@ describe("Git branch, approveTask, and mergeTask workflow", () => {
       writeFileSync(path.join(w2.worktree, "file2.txt"), "two\n");
       const ap1 = s.approveTask("me", t1.id);
       expect(ap1.committed).toBe(true);
-      expect(ap1.task.column).toBe("done");
+      expect(ap1.task.column).toBe("pending_merge");
       expect(git(repoDir, "rev-parse", "--abbrev-ref", "HEAD")).toBe("main");
       expect(git(w1.worktree, "status", "--porcelain")).toBe("");
       expect(git(w2.worktree, "status", "--porcelain")).toContain("file2.txt");
@@ -378,6 +383,7 @@ describe("Git branch, approveTask, and mergeTask workflow", () => {
       const merged = s.mergeTask("me", t1.id);
       expect(merged.merged).toBe(true);
       expect(s.task(t1.id).merged).toBe(true);
+      expect(s.task(t1.id).column).toBe("done");
       expect(existsSync(w1.worktree)).toBe(false);
       expect(existsSync(path.join(repoDir, "file1.txt"))).toBe(true);
 

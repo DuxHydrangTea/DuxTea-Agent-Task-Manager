@@ -1,5 +1,5 @@
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
-import { colByRole, doneColumn } from "../../shared/constants";
+import { canMergeTask, colByRole, doneColumn } from "../../shared/constants";
 import type { Check, Comment } from "../../shared/types";
 import { openConfirm } from "./DialogModal";
 import {
@@ -167,7 +167,7 @@ export function TaskDrawer() {
                   <span>{t().id}</span>
                   <span class={`live ${liveSaved() ? "show" : ""}`}>Đã lưu</span>
                   <div class="spacer" />
-                  <Show when={t().column === "review"}>
+                  <Show when={t().column === colByRole(boardState.columns, "review")?.id}>
                     <button
                       class="btn"
                       type="button"
@@ -181,13 +181,7 @@ export function TaskDrawer() {
                       Duyệt
                     </button>
                   </Show>
-                  <Show
-                    when={
-                      boardState.settings.allowMergeToBase &&
-                      !t().merged &&
-                      t().column === doneColumn(boardState.columns)?.id
-                    }
-                  >
+                  <Show when={canMergeTask(boardState.columns, boardState.settings, t())}>
                     <button
                       class="btn-merge"
                       type="button"

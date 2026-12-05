@@ -1,5 +1,5 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
-import { ROLE_CLOSED, doneColumn } from "../../shared/constants";
+import { ROLE_CLOSED, ROLE_PENDING_MERGE, canMergeTask, colByRole, doneColumn } from "../../shared/constants";
 import type { Task } from "../../shared/types";
 import {
   PRIO_COLOR,
@@ -161,6 +161,8 @@ export function Board() {
                       const doneChecks = () => t.checklist.filter((c) => c.done).length;
                       const assignee = () => memberByName(t.assignee);
                       const isClosed = () => closedColIds().has(t.column);
+                      const isReview = () => col.id === colByRole(boardState.columns, "review")?.id;
+                      const canMerge = () => canMergeTask(boardState.columns, boardState.settings, t);
                       const pulse = () => taskPulses()[t.id];
 
                       return (
@@ -255,11 +257,8 @@ export function Board() {
                               t.checklist.length > 0 ||
                               subs().length > 0 ||
                               t.assignee ||
-                              col.id === "review" ||
-                              col.role === "review" ||
-                              (boardState.settings.allowMergeToBase &&
-                                !t.merged &&
-                                (col.id === doneColumn(boardState.columns)?.id || col.role === "done"))
+                              isReview() ||
+                              canMerge()
                             }
                           >
                             <div class="c-foot">
@@ -290,11 +289,11 @@ export function Board() {
                                     </span>
                                   )}
                                 </Show>
-                                <Show when={col.id === "review" || col.role === "review"}>
+                                <Show when={isReview()}>
                                   <button
                                     type="button"
                                     class="btn-approve"
-                                    title="Duyệt và chuyển sang Hoàn thành"
+                                    title="Duyệt task và chuẩn bị merge nếu cần"
                                     onMouseDown={(e) => e.stopPropagation()}
                                     onClick={async (e) => {
                                       e.preventDefault();
@@ -316,13 +315,7 @@ export function Board() {
                                     Duyệt
                                   </button>
                                 </Show>
-                                <Show
-                                  when={
-                                    boardState.settings.allowMergeToBase &&
-                                    !t.merged &&
-                                    (col.id === doneColumn(boardState.columns)?.id || col.role === "done")
-                                  }
-                                >
+                                <Show when={canMerge()}>
                                   <button
                                     type="button"
                                     class="btn-merge"
@@ -357,37 +350,39 @@ export function Board() {
                 </Show>
               </div>
 
-              <div class="quick">
-                <Show
-                  when={quickCol() === col.id}
-                  fallback={
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setQuickCol(col.id);
-                        setQuickTitle("");
+              <Show when={col.role !== ROLE_PENDING_MERGE}>
+                <div class="quick">
+                  <Show
+                    when={quickCol() === col.id}
+                    fallback={
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQuickCol(col.id);
+                          setQuickTitle("");
+                        }}
+                      >
+                        + Thêm thẻ
+                      </button>
+                    }
+                  >
+                    <input
+                      autofocus
+                      placeholder="Tiêu đề công việc (Enter để lưu)"
+                      value={quickTitle()}
+                      onInput={(e) => setQuickTitle(e.currentTarget.value)}
+                      onBlur={() => void submitQuick(col.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") void submitQuick(col.id);
+                        if (e.key === "Escape") {
+                          setQuickCol(null);
+                          setQuickTitle("");
+                        }
                       }}
-                    >
-                      + Thêm thẻ
-                    </button>
-                  }
-                >
-                  <input
-                    autofocus
-                    placeholder="Tiêu đề công việc (Enter để lưu)"
-                    value={quickTitle()}
-                    onInput={(e) => setQuickTitle(e.currentTarget.value)}
-                    onBlur={() => void submitQuick(col.id)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") void submitQuick(col.id);
-                      if (e.key === "Escape") {
-                        setQuickCol(null);
-                        setQuickTitle("");
-                      }
-                    }}
-                  />
-                </Show>
-              </div>
+                    />
+                  </Show>
+                </div>
+              </Show>
             </section>
           );
         }}

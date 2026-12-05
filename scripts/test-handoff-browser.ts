@@ -27,6 +27,7 @@ db.addProject("Demo", repo);
 const store = db.project("demo");
 store.joinAgent("alpha");
 store.joinAgent("beta");
+store.saveSettings("tester", { ...store.meta().settings, allowMergeToBase: true });
 const task = store.createTask("tester", "ui", {
   title: "Browser handoff fixture", column: "doing", assignee: "alpha", checklist: ["One step"],
 });
@@ -125,7 +126,17 @@ try {
   await heading.getByText("Đã rời luồng thực thi", { exact: true }).waitFor();
   assert.equal(store.task(normal.id).column, "review");
   assert.equal(readFileSync(draft, "utf8"), "Keep this uncommitted.");
-  console.log("Browser handoff passed: crash recovery, keyboard and focus, safe Markdown, SSE, stale form, clipboard, real Git worktree and MCP finish.");
+  const drawerTop = page.locator(".drawer.open .d-top");
+  await drawerTop.getByRole("button", { name: "Duyệt", exact: true }).click();
+  const merge = drawerTop.getByRole("button", { name: "Merge", exact: true });
+  await merge.waitFor();
+  assert.equal(store.task(normal.id).column, "pending_merge");
+  await merge.click();
+  await page.getByText(/Đã merge thành công/).waitFor();
+  assert.equal(store.task(normal.id).column, "done");
+  assert.equal(store.task(normal.id).merged, true);
+  assert.equal(readFileSync(path.join(repo, "draft.txt"), "utf8"), "Keep this uncommitted.");
+  console.log("Browser handoff passed: recovery, SSE, real worktree, MCP finish, review, pending merge and completion.");
 } finally {
   await browser?.close();
   server.stop(true);

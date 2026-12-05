@@ -6,6 +6,7 @@ import path from "node:path";
 import {
   ROLE_CLOSED,
   ROLE_DONE,
+  ROLE_PENDING_MERGE,
   closedColumnIn,
   doneColumn,
   finishedSet,
@@ -24,10 +25,11 @@ describe("column roles", () => {
       CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, dir TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL);
       CREATE TABLE columns (project TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, color TEXT NOT NULL,
         wip INTEGER NOT NULL DEFAULT 0, pos INTEGER NOT NULL, PRIMARY KEY (project, id));
-      INSERT INTO projects VALUES ('app','App','',1), ('odd','Odd','',2);
+      INSERT INTO projects VALUES ('app','App','',1), ('odd','Odd','',2), ('custom','Custom','',3);
       INSERT INTO columns VALUES ('app','todo','Todo','#fff',0,0), ('app','shipped','Shipped','#fff',0,1);
       INSERT INTO columns VALUES ('odd','todo','Todo','#fff',0,0), ('odd','closed','Closed sale','#fff',0,1), ('odd','won','Won','#fff',0,2);
-      INSERT INTO meta VALUES ('settings:app','{"prefix":"KB"}'), ('settings:odd','{"prefix":"KB"}');
+      INSERT INTO columns VALUES ('custom','todo','Todo','#fff',0,0), ('custom','merge','Chờ merge','#fff',0,1), ('custom','done','Done','#fff',0,2);
+      INSERT INTO meta VALUES ('settings:app','{"prefix":"KB"}'), ('settings:odd','{"prefix":"KB"}'), ('settings:custom','{"prefix":"KB"}');
     `);
     raw.close();
 
@@ -37,14 +39,16 @@ describe("column roles", () => {
         try {
           const appMeta = db.project("app").meta();
           expect(appMeta.columns.map((c) => `${c.id}:${c.role}`).join(",")).toBe(
-            "closed:closed,todo:,shipped:done"
+            "closed:closed,todo:,pending_merge:pending_merge,shipped:done"
           );
 
           const oddMeta = db.project("odd").meta();
-          expect(oddMeta.columns.length).toBe(4);
+          expect(oddMeta.columns.length).toBe(5);
           expect(oddMeta.columns[0].id).toBe("closed-2");
           expect(oddMeta.columns[2].role).toBe("");
-          expect(oddMeta.columns[3].role).toBe(ROLE_DONE);
+          expect(oddMeta.columns[3].role).toBe(ROLE_PENDING_MERGE);
+          expect(oddMeta.columns[4].role).toBe(ROLE_DONE);
+          expect(db.project("custom").meta().columns.filter((c) => c.role === ROLE_PENDING_MERGE).map((c) => c.id)).toEqual(["merge"]);
         } finally {
           db.close();
         }
@@ -100,11 +104,12 @@ describe("column roles", () => {
     }
   });
 
-  test("doneColumn fallback selects last non-closed column", () => {
+  test("doneColumn fallback skips closed columns and pending merges", () => {
     const cols: Column[] = [
       { id: "x", name: "X", color: "#fff", role: ROLE_CLOSED },
       { id: "a", name: "A", color: "#fff", role: "" },
       { id: "b", name: "B", color: "#fff", role: "" },
+      { id: "merge", name: "Chờ merge", color: "#fff", role: ROLE_PENDING_MERGE },
     ];
     expect(doneColumn(cols)?.id).toBe("b");
     expect(startColumn(cols)?.id).toBe("a");
@@ -112,5 +117,6 @@ describe("column roles", () => {
     expect(fin.has("b")).toBe(true);
     expect(fin.has("x")).toBe(true);
     expect(fin.has("a")).toBe(false);
+    expect(fin.has("merge")).toBe(false);
   });
 });
