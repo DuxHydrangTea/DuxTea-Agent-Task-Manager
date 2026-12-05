@@ -30,6 +30,7 @@ import type {
   Comment,
   CommentInput,
   Event,
+  HandoffGit,
   Label,
   Member,
   MoveInput,
@@ -1512,6 +1513,30 @@ export class ProjectStore {
 
   private verifyTaskWorktree(dir: string | undefined, t: Task): string {
     return this.findTaskWorktree(dir, t).path;
+  }
+
+  inspectHandoffWorktree(task: Task): HandoffGit {
+    const dir = this.kdb.projects().find((p) => p.id === this.pid)?.dir;
+    const worktree = this.verifyTaskWorktree(dir, task);
+    const root = this.git(worktree, ["--no-optional-locks", "rev-parse", "--show-toplevel"]);
+    const commonDir = (folder: string) => {
+      const result = this.git(folder, ["--no-optional-locks", "rev-parse", "--git-common-dir"]);
+      if (!result.ok) throw new Error("Không xác minh được repo Git của worktree.");
+      return realpathSync(path.resolve(folder, result.stdout));
+    };
+    if (!dir || !root.ok || !this.pathsEqual(realpathSync(root.stdout), realpathSync(worktree)) ||
+        !this.pathsEqual(commonDir(dir), commonDir(worktree))) {
+      throw new Error("Đường dẫn không phải worktree đã đăng ký của repo này.");
+    }
+    const head = this.git(worktree, ["--no-optional-locks", "rev-parse", "--verify", "HEAD"]);
+    const branch = this.git(worktree, ["--no-optional-locks", "symbolic-ref", "--quiet", "--short", "HEAD"]);
+    if (!branch.ok || branch.stdout !== task.branch) throw new Error("Worktree không checkout đúng nhánh của task.");
+    const status = this.git(worktree, ["--no-optional-locks", "status", "--porcelain", "--untracked-files=normal"]);
+    if (!head.ok || !status.ok) throw new Error("Không đọc được HEAD hoặc trạng thái Git của worktree.");
+    return {
+      mode: "worktree", path: realpathSync(worktree), branch: branch.stdout, head: head.stdout,
+      dirty: Boolean(status.stdout),
+    };
   }
 
   private checkWorktreeCleanup(

@@ -167,21 +167,28 @@ export class TaskHandoffs {
 
   private command(
     who: string, via: string, input: HandoffRequest, op: Operation, payload: unknown,
-    change: (task: Task, previous: HandoffSummary, row: HandoffRow | null) => Transition,
+    change: (task: Task, previous: HandoffSummary, row: HandoffRow | null, git: HandoffGit) => Transition,
   ): HandoffResult {
     if (!UUID.test(input.requestId) || !Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 0) {
       throw new HandoffError("INVALID_INPUT", "Request ID hoặc phiên bản bàn giao không hợp lệ.");
     }
     const requestId = input.requestId.toLowerCase();
     const fingerprint = digest(JSON.stringify([who, via, input.expectedRevision, payload]));
+    const previousRequest = () => this.db.query<
+      { fingerprint: string; revision: number; response: string }, [string, string, string, string]
+    >("SELECT fingerprint,revision,response FROM task_handoff_requests WHERE project=? AND task_id=? AND operation=? AND request_id=?")
+      .get(this.project, input.id, op, requestId);
     try {
+      let observed: { task: Task; git: HandoffGit } | undefined;
+      if (op !== "finish" && op !== "close" && !previousRequest() && this.get(input.id).revision === input.expectedRevision) {
+        const task = this.task(input.id);
+        observed = { task, git: this.inspect(task) };
+      }
       return this.write(who, via, input.id, () => {
         const task = this.task(input.id);
         const row = this.row(input.id);
         const previous = summary(row);
-        const replay = this.db.query<{ fingerprint: string; revision: number; response: string }, [string, string, string, string]>(
-          "SELECT fingerprint,revision,response FROM task_handoff_requests WHERE project=? AND task_id=? AND operation=? AND request_id=?",
-        ).get(this.project, input.id, op, requestId);
+        const replay = previousRequest();
         if (replay) {
           if (replay.fingerprint !== fingerprint || replay.revision !== previous.revision) {
             throw new HandoffError("CONFLICT", "Yêu cầu đã được dùng hoặc phiên đã thay đổi.", previous);
@@ -192,7 +199,10 @@ export class TaskHandoffs {
         if (input.expectedRevision !== previous.revision) {
           throw new HandoffError("CONFLICT", "Phiên bản bàn giao đã thay đổi.", previous);
         }
-        const transition = change(task, previous, row);
+        if (observed && (observed.task.worktree !== task.worktree || observed.task.branch !== task.branch)) {
+          throw new HandoffError("CONFLICT", "Nhánh hoặc worktree của task vừa thay đổi.", previous);
+        }
+        const transition = change(task, previous, row, observed?.git ?? snapshotGit(task));
         const next = this.record(input.id, previous.revision + 1, who, transition);
         const result: HandoffResult = {
           ...next, taskId: input.id, checklist: this.store.task(input.id).checklist, git: transition.git,
@@ -209,18 +219,34 @@ export class TaskHandoffs {
     }
   }
 
-  private newSnapshot(task: Task, who: string, note: string, from: string, via: "ui" | "mcp"): HandoffSnapshot {
+  inspect(task: Task): HandoffGit {
+    const info = snapshotGit(task);
+    if (!task.worktree) return info;
+    try {
+      return this.store.inspectHandoffWorktree(task);
+    } catch (err) {
+      return { ...info, issue: (err as Error).message };
+    }
+  }
+
+  private requireGit(git: HandoffGit): void {
+    if (git.issue || (git.mode === "worktree" && !git.head)) {
+      throw new HandoffError("WORKTREE_BLOCKED", git.issue ?? "Không đọc được HEAD của worktree.");
+    }
+  }
+
+  private newSnapshot(task: Task, who: string, note: string, from: string, via: "ui" | "mcp", git: HandoffGit): HandoffSnapshot {
     return {
       note, from, by: who, source: via === "mcp" ? "agent" : "coordinator",
       time: Date.now(), remaining: task.checklist.filter((item) => !item.done).map((item) => item.text),
-      git: snapshotGit(task),
+      git,
     };
   }
 
   prepare(who: string, via: "ui" | "mcp", input: HandoffRequest & { note: string; target?: string; token?: string }): HandoffResult {
     const note = noteText(input.note);
     return this.command(who, via, input, via === "mcp" ? "prepare" : "recover",
-      [note, input.target, input.token ? tokenHash(input.token) : ""], (task, previous, row) => {
+      [note, input.target, input.token ? tokenHash(input.token) : ""], (task, previous, row, git) => {
         this.doing(task);
         if (!["legacy", "active"].includes(previous.state) || !task.assignee) {
           throw new HandoffError("CONFLICT", "Task chưa thể mở lần bàn giao mới.", previous);
@@ -235,13 +261,13 @@ export class TaskHandoffs {
         if (input.target && !this.agent(input.target)) throw new HandoffError("INVALID_INPUT", "Agent đích không hợp lệ.");
         return {
           state: "pending", from: task.assignee, target: input.target,
-          snapshot: this.newSnapshot(task, who, note, task.assignee, via), action: "handoff opened",
+          snapshot: this.newSnapshot(task, who, note, task.assignee, via, git), action: "handoff opened",
         };
       });
   }
 
   confirm(who: string, input: HandoffRequest & { target?: string; stopped: boolean }, cancel = false): HandoffResult {
-    return this.command(who, "ui", input, cancel ? "cancel" : "confirm", [input.target, input.stopped], (task, previous) => {
+    return this.command(who, "ui", input, cancel ? "cancel" : "confirm", [input.target, input.stopped], (task, previous, _row, git) => {
       if (!input.stopped) throw new HandoffError("INVALID_INPUT", "Hãy kiểm tra phiên cũ đã dừng chỉnh sửa.");
       if (!["pending", "ready"].includes(previous.state) || !previous.snapshot || !previous.from) {
         throw new HandoffError("CONFLICT", "Task đang ở trạng thái khác.", previous);
@@ -249,7 +275,7 @@ export class TaskHandoffs {
       this.doing(task);
       const target = cancel ? previous.from : input.target;
       if (!target || !this.agent(target)) throw new HandoffError("INVALID_INPUT", "Chọn một agent hợp lệ.");
-      const git = snapshotGit(task);
+      this.requireGit(git);
       this.db.query("UPDATE tasks SET assignee=?,updated=? WHERE project=? AND id=?")
         .run(target, Date.now(), this.project, task.id);
       return {
@@ -261,16 +287,21 @@ export class TaskHandoffs {
 
   resume(who: string, input: HandoffRequest & { token: string }): HandoffResult {
     const hash = tokenHash(input.token);
-    return this.command(who, "mcp", input, "resume", [hash], (task, previous) => {
+    return this.command(who, "mcp", input, "resume", [hash], (task, previous, _row, git) => {
       this.editAllowed(who);
       this.doing(task);
       if (previous.state !== "ready" || !previous.snapshot || !previous.from) {
         throw new HandoffError("CONFLICT", "Task chưa sẵn sàng tiếp tục.", previous);
       }
       if (previous.target !== who || task.assignee !== who) throw new HandoffError("FORBIDDEN", "Bạn không phải agent được nhận.");
+      this.requireGit(git);
+      if (git.mode !== previous.snapshot.git.mode ||
+          (git.mode === "worktree" && (git.head !== previous.snapshot.git.head || git.path !== previous.snapshot.git.path))) {
+        throw new HandoffError("WORKTREE_BLOCKED", "Worktree hoặc HEAD đã thay đổi. Yêu cầu người điều phối xác nhận lại.");
+      }
       return {
         state: "active", from: previous.from, target: who, snapshot: previous.snapshot,
-        action: "handoff resumed", git: snapshotGit(task), leaseHash: hash,
+        action: "handoff resumed", git, leaseHash: hash,
       };
     });
   }
@@ -320,7 +351,8 @@ export class TaskHandoffs {
     if (!this.agent(target)) throw new HandoffError("INVALID_INPUT", "Chọn agent trước khi đưa task trở lại Đang làm.");
     this.write(who, "ui", task.id, () => ({
       result: this.record(task.id, previous.revision + 1, who, {
-        state: "ready", from: previous.from!, target, snapshot: previous.snapshot!,
+        state: "ready", from: previous.from!, target,
+        snapshot: task.worktree ? previous.snapshot! : { ...previous.snapshot!, git: snapshotGit(task) },
         action: "handoff reopened",
       }),
       action: "handoff reopened", detail: target,

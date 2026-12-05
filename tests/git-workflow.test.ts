@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -26,6 +27,60 @@ function initTempGitRepo(): string {
 }
 
 describe("Git branch, approveTask, and mergeTask workflow", () => {
+  test("hands off the same worktree and preserves staged, unstaged and local files", () => {
+    const repoDir = initTempGitRepo();
+    const db = KanbanDB.open(":memory:", "me");
+    try {
+      db.addProject("Demo", repoDir);
+      const store = db.project("demo");
+      store.joinAgent("alpha");
+      store.joinAgent("beta");
+      writeFileSync(path.join(repoDir, ".gitignore"), "local.env\n");
+      git(repoDir, "add", ".gitignore");
+      git(repoDir, "commit", "-m", "Ignore local config");
+      const task = store.createTask("me", "ui", { title: "Worktree handoff", branch: "feature", column: "doing", assignee: "alpha" });
+      const { worktree } = store.ensureTaskWorktree(task);
+      writeFileSync(path.join(worktree, "README.md"), "staged\n");
+      git(worktree, "add", "README.md");
+      writeFileSync(path.join(worktree, "README.md"), "unstaged\n");
+      writeFileSync(path.join(worktree, "draft.txt"), "draft");
+      writeFileSync(path.join(worktree, "local.env"), "local");
+      const status = git(worktree, "status", "--porcelain");
+      const index = git(worktree, "write-tree");
+      const head = git(worktree, "rev-parse", "HEAD");
+      const input = (expectedRevision: number) => ({ id: task.id, requestId: randomUUID(), expectedRevision });
+      const stopped = (revision: number) => ({ ...input(revision), stopped: true, target: "beta" });
+      const lease = () => randomBytes(32).toString("base64url");
+
+      git(worktree, "switch", "--detach");
+      expect(store.handoffs.prepare("alpha", "mcp", { ...input(0), note: "Stopped" }).snapshot?.git.issue).toContain("detached HEAD");
+      expect(() => store.handoffs.confirm("me", stopped(1))).toThrow(/detached HEAD/);
+      expect(store.handoffs.get(task.id).state).toBe("pending");
+      git(worktree, "switch", "feature");
+      git(repoDir, "worktree", "lock", worktree);
+      const ready = store.handoffs.confirm("me", stopped(1));
+      expect(ready.git).toMatchObject({ mode: "worktree", head, dirty: true, branch: "feature" });
+      git(worktree, "reset", "--soft", "HEAD");
+      const nextHead = git(worktree, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "External head change");
+      git(worktree, "update-ref", "HEAD", nextHead);
+      expect(() => store.handoffs.resume("beta", { ...input(2), token: lease() })).toThrow(/HEAD đã thay đổi/);
+      expect(store.handoffs.get(task.id).state).toBe("ready");
+      store.handoffs.confirm("me", stopped(2));
+      const resumed = store.handoffs.resume("beta", { ...input(3), token: lease() });
+      expect(resumed.git).toMatchObject({ path: worktree, branch: "feature", head: nextHead, dirty: true });
+      expect(git(worktree, "write-tree")).toBe(index);
+      expect(git(worktree, "status", "--porcelain")).toBe(status);
+      expect(readFileSync(path.join(worktree, "README.md"), "utf8")).toBe("unstaged\n");
+      expect(readFileSync(path.join(worktree, "draft.txt"), "utf8")).toBe("draft");
+      expect(readFileSync(path.join(worktree, "local.env"), "utf8")).toBe("local");
+      expect(git(repoDir, "rev-parse", "HEAD")).toBe(head);
+      git(repoDir, "worktree", "unlock", worktree);
+    } finally {
+      db.close();
+      rmSync(repoDir, { recursive: true, force: true });
+    }
+  }, 20_000);
+
   test("reports real Git state and locally unpushed commits through the task endpoint", async () => {
     const repoDir = initTempGitRepo();
     const db = KanbanDB.open(":memory:", "me");
