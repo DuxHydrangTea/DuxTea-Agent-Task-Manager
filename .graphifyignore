@@ -1,0 +1,3 @@
+/.agents/
+/.codex/
+/src/server/embedded-assets.generated.ts
