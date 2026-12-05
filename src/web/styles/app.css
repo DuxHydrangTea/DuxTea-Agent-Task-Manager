@@ -2279,6 +2279,24 @@ input.toggle:checked::after {
   flex: 1;
 }
 
+.mcp-check-results {
+  display: grid;
+  gap: 8px;
+  list-style: none;
+  padding: 0;
+}
+
+.mcp-check-results li {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.mcp-check-results span {
+  color: var(--muted);
+}
+
 .c-foot {
   display: flex;
   align-items: center;

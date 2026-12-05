@@ -7,6 +7,7 @@ import { animatePanelIn, motionEnabled, setMotionEnabled } from "../state/motion
 import { accentColor, setAccent, setTheme, themeMode } from "../state/theme";
 import { accentLabel, permLabel, roleLabel, themeLabel } from "../lib/vi";
 import { WorktreeDashboard } from "./WorktreeDashboard";
+import { McpDiagnostics } from "./McpDiagnostics";
 
 const [settingsOpen, setSettingsOpen] = createSignal(false);
 
@@ -20,7 +21,7 @@ export function closeSettings() {
 
 export { settingsOpen };
 
-type SectionId = "general" | "columns" | "labels" | "members" | "appearance" | "data" | "worktrees";
+type SectionId = "general" | "columns" | "labels" | "members" | "appearance" | "data" | "worktrees" | "mcp";
 
 const SECTIONS: ReadonlyArray<{ id: SectionId; label: string }> = [
   { id: "general", label: "Chung" },
@@ -28,6 +29,7 @@ const SECTIONS: ReadonlyArray<{ id: SectionId; label: string }> = [
   { id: "labels", label: "Nhãn" },
   { id: "members", label: "Thành viên & Agent" },
   { id: "worktrees", label: "Worktree" },
+  { id: "mcp", label: "Kết nối MCP" },
   { id: "appearance", label: "Giao diện" },
   { id: "data", label: "Dữ liệu" },
 ];
@@ -328,6 +330,10 @@ export function SettingsDrawer() {
                 closeSettings();
                 openTask(id);
               }} />
+            </Show>
+
+            <Show when={settingsOpen() && section() === "mcp"}>
+              <McpDiagnostics />
             </Show>
 
             <Show when={section() === "columns"}>

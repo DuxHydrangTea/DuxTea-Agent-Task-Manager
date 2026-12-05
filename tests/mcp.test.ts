@@ -25,6 +25,7 @@ import { createApp } from "../src/server/app";
 import { ROLE_CLOSED, ROLE_DONE } from "../src/shared/constants";
 import type { Column, Task } from "../src/shared/types";
 import { KanbanDB } from "../src/store/db";
+import { mcpDiagnosticURL, runMcpDiagnostics } from "../src/web/lib/mcp-diagnostics";
 
 const cols: Column[] = [
   { id: "todo", name: "Todo", color: "#fff", role: "" },
@@ -179,6 +180,44 @@ async function mcpRpc(
 }
 
 describe("MCP Streamable HTTP endpoint", () => {
+  test("board diagnostics distinguish health, MCP handshake, and tool discovery", async () => {
+    const db = KanbanDB.open(":memory:", "me");
+    try {
+      db.addProject("Demo", "");
+      const app = createApp(db);
+      const origin = "http://127.0.0.1:7777";
+      const signal = AbortSignal.timeout(5_000);
+      const probe = async (project: string, interceptTools = false) => {
+        const entries: Array<{ stage: string; ok: boolean; detail: string }> = [];
+        await runMcpDiagnostics(mcpDiagnosticURL(origin, project, "codex"), signal, (stage, result) => {
+          entries.push({ stage, ...result });
+        }, async (url, options) => {
+          const body = options?.body ? JSON.parse(String(options.body)) : undefined;
+          if (interceptTools && body?.method === "tools/list") {
+            return Response.json({ jsonrpc: "2.0", id: body.id, result: { tools: [] } });
+          }
+          return app.request(url, options);
+        });
+        return entries;
+      };
+
+      expect(await probe("demo")).toEqual([
+        { stage: "health", ok: true, detail: expect.any(String) },
+        { stage: "initialize", ok: true, detail: expect.any(String) },
+        { stage: "tools", ok: true, detail: expect.stringContaining("get_board") },
+      ]);
+      expect(await probe("unknown")).toEqual([
+        { stage: "health", ok: true, detail: expect.any(String) },
+        { stage: "initialize", ok: false, detail: expect.any(String) },
+      ]);
+      expect((await probe("demo", true)).at(-1)).toEqual({
+        stage: "tools", ok: false, detail: expect.stringContaining("get_board"),
+      });
+    } finally {
+      db.close();
+    }
+  });
+
   test("start_task leaves the task untouched when worktree setup fails", async () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "ak-mcp-"));
     const db = KanbanDB.open(path.join(dir, "k.db"), "me");
