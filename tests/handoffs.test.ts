@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { KanbanDB } from "../src/store/db";
 import { HandoffError } from "../src/store/handoffs";
+import { createApp } from "../src/server/app";
 
 export const capability = () => randomBytes(32).toString("base64url");
 export const handoffRequest = (id: string, expectedRevision: number) => ({ id, expectedRevision, requestId: randomUUID() });
@@ -21,6 +22,38 @@ function fixture(pathname = ":memory:") {
 }
 
 describe("task handoff storage", () => {
+  test("web writes preserve the handoff on validation errors and reject stale confirmation tabs", async () => {
+    const { db, store, task } = fixture();
+    try {
+      const app = createApp(db);
+      const endpoint = `http://127.0.0.1:7777/api/p/demo/tasks/${task.id}/handoff`;
+      const submit = (data: object) => app.request(endpoint, {
+        method: "POST", body: JSON.stringify(data), headers: { "Content-Type": "application/json" },
+      });
+      expect((await submit({ action: "recover", ...handoffRequest(task.id, 0), note: "Agent stopped responding" })).status).toBe(200);
+      const revision = 1;
+      const first = { action: "confirm", ...handoffRequest(task.id, revision), target: "beta" };
+      expect((await submit({ ...first, stopped: false })).status).toBe(400);
+      expect((await submit({ ...first, stopped: true })).status).toBe(200);
+      const stale = await submit({ action: "confirm", ...handoffRequest(task.id, revision), target: "gamma", stopped: true });
+      expect(stale.status).toBe(409);
+      expect(await stale.json()).toMatchObject({ code: "CONFLICT", current: { target: "beta", revision: 2 } });
+      const detail = await app.request(endpoint);
+      expect(detail.headers.get("Cache-Control")).toBe("no-store");
+      expect(await detail.json()).toMatchObject({
+        handoff: { state: "ready", target: "beta", snapshot: { source: "coordinator" } },
+        history: [{ by: "me", action: "handoff opened" }, { by: "me", action: "handoff confirmed" }],
+        git: { mode: "board_only" },
+      });
+      expect((await app.request(endpoint.replace(task.id, "KB-999"))).status).toBe(404);
+      expect((await submit({ action: "close", ...handoffRequest(task.id, 2), reason: "Canceled work", stopped: true })).status).toBe(200);
+      expect(store.task(task.id).handoff?.state).toBe("inactive");
+      expect(store.task(task.id).column).toBe("closed");
+    } finally {
+      db.close();
+    }
+  });
+
   test("prepare, confirm, resume, handoff again, stale tokens and replay", () => {
     const { db, store, task } = fixture();
     try {

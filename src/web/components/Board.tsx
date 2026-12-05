@@ -33,6 +33,7 @@ import {
 import { Avatar } from "./Icon";
 import { priorityLabel } from "../lib/vi";
 import { TaskGitStatusView } from "./TaskGitStatus";
+import { handoffLabels } from "./TaskHandoffPanel";
 
 export function Board() {
   const [dragId, setDragId] = createSignal<string | null>(null);
@@ -169,7 +170,7 @@ export function Board() {
                           } ${isClosed() ? "closed" : ""}`}
                           data-flip-id={t.id}
                           data-task-id={t.id}
-                          draggable={true}
+                          draggable={!t.handoff || t.handoff.state === "inactive"}
                           onDragStart={() => setDragId(t.id)}
                           onDragEnd={() => {
                             setDragId(null);
@@ -207,7 +208,10 @@ export function Board() {
                             </Show>
                           </div>
 
-                          <div class="title">{t.title}</div>
+                          <button type="button" class="title task-title-button" onClick={() => openTask(t.id)}>{t.title}</button>
+                          <Show when={t.handoff?.state === "pending" || t.handoff?.state === "ready"}>
+                            <span class="task-handoff-label">{handoffLabels[t.handoff!.state]}</span>
+                          </Show>
                           <Show when={t.branch || t.merged}>
                             <TaskGitStatusView task={t} compact />
                           </Show>

@@ -1,4 +1,5 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
+import { z } from "zod";
 import { handleMcpRequest } from "../mcp/server";
 import type {
   Board,
@@ -17,6 +18,7 @@ import type {
 import type { KanbanDB } from "../store/db";
 import type { ProjectStore } from "../store/store";
 import { readTaskGitStatus } from "../store/git-status";
+import { HandoffError, handoffErrorStatus } from "../store/handoffs";
 import { serveStaticAsset } from "./assets";
 import { localOnly } from "./middleware";
 import { SSEHub } from "./sse";
@@ -89,6 +91,21 @@ const ops: Record<string, OpFn> = {
     return null;
   },
 };
+
+const handoffRequest = { requestId: z.string().uuid(), expectedRevision: z.number().int().nonnegative() };
+const coordinatorHandoff = z.discriminatedUnion("action", [
+  z.object({ ...handoffRequest, action: z.literal("recover"), note: z.string(), target: z.string().optional() }),
+  z.object({ ...handoffRequest, action: z.literal("confirm"), target: z.string(), stopped: z.boolean() }),
+  z.object({ ...handoffRequest, action: z.literal("cancel"), stopped: z.boolean() }),
+  z.object({ ...handoffRequest, action: z.literal("close"), reason: z.string(), stopped: z.boolean() }),
+]);
+
+function operationError(c: Context, err: unknown) {
+  if (err instanceof HandoffError) {
+    return c.json({ code: err.code, error: err.message, current: err.current }, handoffErrorStatus[err.code]);
+  }
+  return c.json({ error: (err as Error).message }, 400);
+}
 
 const MAX_META_BODY = 1 << 20; // 1 MiB
 const MAX_OP_BODY = 20 << 20; // 20 MiB
@@ -310,6 +327,49 @@ export function createApp(db?: KanbanDB, options: AppOptions = {}): Hono {
     }
   });
 
+  app.get("/api/p/:pid/tasks/:id/handoff", (c) => {
+    let store: ProjectStore;
+    try {
+      store = db.project(c.req.param("pid"));
+    } catch (err) {
+      return c.json({ code: "NOT_FOUND", error: (err as Error).message }, 404);
+    }
+    try {
+      const id = c.req.param("id");
+      const history = store.handoffs.history(id);
+      const task = store.task(id);
+      c.header("Cache-Control", "no-store");
+      return c.json({ handoff: task.handoff ?? { state: "legacy", revision: 0 }, history, git: store.handoffs.inspect(task) });
+    } catch (err) {
+      return operationError(c, err);
+    }
+  });
+
+  app.post("/api/p/:pid/tasks/:id/handoff", async (c) => {
+    let store: ProjectStore;
+    try {
+      store = db.project(c.req.param("pid"));
+    } catch (err) {
+      return c.json({ code: "NOT_FOUND", error: (err as Error).message }, 404);
+    }
+    try {
+      const parsed = coordinatorHandoff.safeParse(await readJsonBody(c.req.raw, MAX_OP_BODY));
+      if (!parsed.success) throw new HandoffError("INVALID_INPUT", "Yêu cầu bàn giao không hợp lệ.");
+      const who = db.me();
+      const id = c.req.param("id");
+      const data = parsed.data;
+      switch (data.action) {
+        case "recover": return c.json(store.handoffs.prepare(who, "ui", { ...data, id }));
+        case "confirm": return c.json(store.handoffs.confirm(who, { ...data, id }));
+        case "cancel": return c.json(store.handoffs.confirm(who, { ...data, id }, true));
+        case "close":
+          return c.json(store.handoffs.close(who, { ...data, id }, (column) => store.moveHandoffTask(id, column)));
+      }
+    } catch (err) {
+      return operationError(c, err);
+    }
+  });
+
   app.post("/api/p/:pid/:op", async (c) => {
     let store: ProjectStore;
     try {
@@ -327,7 +387,7 @@ export function createApp(db?: KanbanDB, options: AppOptions = {}): Hono {
       const out = fn(store, db.me(), body);
       return c.json(out ?? { ok: true });
     } catch (err) {
-      return c.json({ error: (err as Error).message }, 400);
+      return operationError(c, err);
     }
   });
 

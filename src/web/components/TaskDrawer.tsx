@@ -1,5 +1,5 @@
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
-import { doneColumn } from "../../shared/constants";
+import { colByRole, doneColumn } from "../../shared/constants";
 import type { Check, Comment } from "../../shared/types";
 import { openConfirm } from "./DialogModal";
 import {
@@ -15,12 +15,14 @@ import {
   openPlan,
   openTask,
   openTaskId,
+  projId,
   saveAndReload,
   subtasksOf,
 } from "../state/board";
 import { CommentBubble } from "./CommentBubble";
 import { MarkdownView } from "./MarkdownView";
 import { TaskGitStatusView } from "./TaskGitStatus";
+import { TaskHandoffPanel } from "./TaskHandoffPanel";
 import { planStatusLabel, priorityLabel } from "../lib/vi";
 import { animateApproveAction, animateCheckPop, animatePanelIn } from "../state/motion";
 
@@ -155,6 +157,10 @@ export function TaskDrawer() {
         <Show when={task()}>
           {(t) => {
             const doneCount = () => t().checklist.filter((c) => c.done).length;
+            const handoffOpen = () => Boolean(t().handoff && t().handoff?.state !== "inactive");
+            const handoffAvailable = () => Boolean(t().handoff || (!t().human &&
+              t().column === colByRole(boardState.columns, "in_progress")?.id &&
+              boardState.members.some((member) => member.agent && member.name === t().assignee)));
             return (
               <>
                 <div class="d-top">
@@ -228,13 +234,16 @@ export function TaskDrawer() {
                       )}
                     </Show>
 
+                    <Show when={handoffAvailable() ? `${projId()}/${t().id}` : undefined} keyed>
+                      {(_key) => <TaskHandoffPanel task={t()} />}
+                    </Show>
                     <div class="git-box">
                       <div class="git-row">
                         <span class="git-lbl">Nhánh Git</span>
                         <input
                           class="inp git-inp"
                           placeholder="feat/ten-nhanh"
-                          readonly={Boolean(t().worktree)}
+                          readonly={Boolean(t().worktree) || handoffOpen()}
                           value={t().branch ?? ""}
                           onChange={(e) => patchField(t().id, { branch: e.currentTarget.value })}
                         />
@@ -435,6 +444,7 @@ export function TaskDrawer() {
                         <span>Cột</span>
                         <select
                           value={t().column}
+                          disabled={handoffOpen()}
                           onChange={(e) =>
                             void saveAndReload("move_task", {
                               id: t().id,
@@ -466,6 +476,7 @@ export function TaskDrawer() {
                         <span>Phụ trách</span>
                         <select
                           value={t().assignee ?? ""}
+                          disabled={handoffOpen()}
                           onChange={(e) =>
                             patchField(t().id, { assignee: e.currentTarget.value })
                           }
@@ -517,6 +528,7 @@ export function TaskDrawer() {
                             type="checkbox"
                             class="toggle"
                             checked={Boolean(t().human)}
+                            disabled={handoffOpen()}
                             onChange={(e) =>
                               void saveAndReload("set_human", {
                                 id: t().id,
@@ -580,7 +592,7 @@ export function TaskDrawer() {
 
                 <div class="d-foot">
                   <span>Cập nhật {new Date(t().updated).toLocaleString()}</span>
-                  <button type="button" class="icon-btn danger" onClick={() => void removeTask()}>
+                  <button type="button" class="icon-btn danger" disabled={handoffOpen()} onClick={() => void removeTask()}>
                     Xóa công việc
                   </button>
                 </div>
