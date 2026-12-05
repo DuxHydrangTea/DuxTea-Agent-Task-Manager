@@ -10,7 +10,6 @@ import {
   ROLE_DONE,
   ROLE_PENDING_MERGE,
   TICKET_STORAGE_FILES,
-  approvedTaskColumn,
   colByRole,
   colRole,
   finishedSet,
@@ -19,6 +18,7 @@ import {
 import type { Board, Check, Column, Label, Task } from "../shared/types";
 import type { KanbanDB } from "../store/db";
 import { archived, type ProjectStore } from "../store/store";
+import { assertNoOpenSubtasks, finishAgentTask, openSubs, startAgentTask } from "./lifecycle";
 import { HandoffError } from "../store/handoffs";
 import { validateDiagrams } from "./diagrams";
 import { listPlansText, planComments, planText } from "./plans";
@@ -113,19 +113,7 @@ export function findItem(cl: Check[], rawItem: string): number {
   return match;
 }
 
-export function openSubs(cols: Column[], tasks: Task[]): Map<string, Task[]> {
-  const fin = finishedSet(cols);
-  const out = new Map<string, Task[]>();
-  for (const t of tasks) {
-    if (t.parent && !fin.has(t.column)) {
-      const arr = out.get(t.parent) ?? [];
-      arr.push(t);
-      out.set(t.parent, arr);
-    }
-  }
-  return out;
-}
-
+export { openSubs } from "./lifecycle";
 export function subProgress(cols: Column[], tasks: Task[]): Record<string, string> {
   const fin = finishedSet(cols);
   const done: Record<string, number> = {};
@@ -336,15 +324,7 @@ export function createMcpServer(
     }
   };
 
-  const noOpenSubs = (taskId: string) => {
-    const b = meta();
-    const tasks = s.tasks();
-    const open = openSubs(b.columns, tasks).get(taskId) ?? [];
-    if (open.length === 0) return;
-    const ids = open.map((t) => `${t.id} [${t.column}]`).join(", ");
-    throw new Error(`${taskId} has ${open.length} open sub-task(s): ${ids}. Finish or close them first`);
-  };
-
+  const noOpenSubs = (id: string) => assertNoOpenSubtasks(s, meta(), id);
   const ro = { readOnlyHint: true };
 
   // ---- read tools ----
@@ -809,13 +789,7 @@ export function createMcpServer(
       try {
         const b = meta();
         const tid = idOf(b, args.id);
-        guard(b, tid, "edit", "move");
-        const doing = colByRole(b.columns, "in_progress");
-        if (!doing) {
-          throw new Error("this board has no in-progress column; use move_task");
-        }
-        const note = args.note?.trim() && b.settings.perms.comment ? args.note : undefined;
-        const { task, worktreeInfo } = s.startTask(agent, tid, doing.id, note);
+        const { task, worktreeInfo } = startAgentTask(s, agent, b, tid, args.note, guard);
         return textResult(
           taskStatus("Started", task, b) + (worktreeInfo ? `\nworktree: ${worktreeInfo}` : "")
         );
@@ -881,54 +855,9 @@ export function createMcpServer(
         return withLeases(args, () => {
           const b = meta();
           const tid = idOf(b, args.id);
-          let t = s.task(tid);
-          if (!args.summary.trim()) {
-            throw new Error("summary is required: what changed and how it was verified");
-          }
-          const reviewCol = colByRole(b.columns, "review");
-          let target = reviewCol;
-          let perms = ["move", "comment"];
-          if (args.done || !reviewCol) {
-            target = approvedTaskColumn(b.columns, b.settings, t);
-            perms = ["finish", "comment"];
-          }
-          const requestedMessage = args.commitMessage?.trim();
-          if (args.link || requestedMessage) perms.push("edit");
-          noOpenSubs(tid);
-          try {
-            guard(b, tid, ...perms);
-          } catch (err) {
-            if (!reviewCol && !args.done) {
-              throw new Error(
-                `${(err as Error).message}; this board has no review column, so finishing means moving to ${target?.name ?? "done"}`
-              );
-            }
-            throw err;
-          }
-          if (t.handoff) {
-            const lease = args.leases?.find((candidate) => idOf(b, candidate.id) === tid);
-            if (!args.requestId || !lease || !target) {
-              throw new HandoffError("INVALID_INPUT", "Hoàn thành task bàn giao cần mã phiên, request ID và cột đích.");
-            }
-            const column = target.id;
-            const result = s.handoffs.finish(agent, { ...lease, id: tid, requestId: args.requestId },
-              [column, args.summary, args.link, args.commitMessage],
-              () => s.finishHandoffTask(agent, tid, column, args.summary, args.link, requestedMessage));
-            return { ...textResult(taskStatus("Finished", s.task(tid), b)), structuredContent: { ...result } };
-          }
-          const commitMessage = s.completionCommitMessage(t, requestedMessage);
-          if (args.link || t.commitMessage !== commitMessage) {
-            t = s.updateTask(agent, "mcp", {
-              id: t.id,
-              ...(args.link ? { link: args.link } : {}),
-              ...(t.commitMessage !== commitMessage ? { commitMessage } : {}),
-            });
-          }
-          s.addComment(agent, "mcp", { id: t.id, text: args.summary });
-          if (target && t.column !== target.id) {
-            t = s.moveTask(agent, "mcp", { id: t.id, column: target.id });
-          }
-          return textResult(taskStatus("Finished", t, b));
+          const { task, handoff } = finishAgentTask(s, agent, b, tid, args, guard, (id) => idOf(b, id));
+          const response = textResult(taskStatus("Finished", task, b));
+          return handoff ? { ...response, structuredContent: { ...handoff } } : response;
         });
       } catch (err) {
         return errorResult(err);
