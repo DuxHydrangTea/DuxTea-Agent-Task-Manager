@@ -6,3 +6,8 @@ tmp/
 *.db-*
 .env
 .agent-kanban/
+
+# Local Graphify index state
+/graphify-out/.graphify_*
+/graphify-out/cache/
+/graphify-out/manifest.json
