@@ -225,6 +225,12 @@ describe("MCP Streamable HTTP endpoint", () => {
       expect((await call("beta", "update_progress", { id: task.id, done: ["0"], leases })).result?.isError).toBeUndefined();
       expect(store.task(task.id).checklist[0].done).toBe(true);
       const finish = { id: task.id, leases, requestId: randomUUID(), summary: "Checked the work" };
+      expect((await call("beta", "create_task", { parent: task.id, title: "Open subtask", leases })).result?.isError).toBeUndefined();
+      expect((await call("beta", "finish_task", finish)).result?.isError).toBe(true);
+      expect(store.task(task.id).handoff?.state).toBe("active");
+      expect(store.task(task.id).comments).toHaveLength(0);
+      const child = store.tasks().find((item) => item.parent === task.id)!;
+      store.moveTask("me", "ui", { id: child.id, column: "done" });
       expect((await call("beta", "finish_task", finish)).result?.content?.[0].text).toContain("Finished");
       expect((await call("beta", "finish_task", finish)).result?.content?.[0].text).toContain("Finished");
       const done = store.task(task.id);

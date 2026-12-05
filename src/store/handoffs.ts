@@ -225,13 +225,16 @@ export class TaskHandoffs {
     try {
       return this.store.inspectHandoffWorktree(task);
     } catch (err) {
-      return { ...info, issue: (err as Error).message };
+      const failure = err as Error & { code?: string };
+      const retryable = failure.code === "RETRYABLE" || failure.code === "ENOENT";
+      return { ...info, issue: failure.message, ...(retryable ? { retryable } : {}) };
     }
   }
 
   private requireGit(git: HandoffGit): void {
     if (git.issue || (git.mode === "worktree" && !git.head)) {
-      throw new HandoffError("WORKTREE_BLOCKED", git.issue ?? "Không đọc được HEAD của worktree.");
+      throw new HandoffError(git.retryable ? "RETRYABLE" : "WORKTREE_BLOCKED",
+        git.issue ?? "Không đọc được HEAD của worktree.");
     }
   }
 
@@ -370,7 +373,7 @@ export class TaskHandoffs {
         this.db.query("UPDATE tasks SET assignee='',updated=? WHERE project=? AND id=?").run(Date.now(), row.project, row.task_id);
         return {
           result: handoffs.record(row.task_id, previous.revision + 1, who, {
-            state: "pending", from: previous.from!, snapshot: previous.snapshot!, action: "handoff revoked",
+            state: "pending", from: agent, snapshot: previous.snapshot!, action: "handoff revoked",
             reason: `Agent ${agent} không còn là thành viên có quyền nhận task.`,
           }),
           action: "handoff revoked", detail: agent,

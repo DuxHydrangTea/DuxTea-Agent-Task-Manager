@@ -1642,10 +1642,10 @@ export class ProjectStore {
     const branch = this.git(worktree, ["--no-optional-locks", "symbolic-ref", "--quiet", "--short", "HEAD"]);
     if (!branch.ok || branch.stdout !== task.branch) throw new Error("Worktree không checkout đúng nhánh của task.");
     const status = this.git(worktree, ["--no-optional-locks", "status", "--porcelain", "--untracked-files=normal"]);
-    if (!head.ok || !status.ok) throw new Error("Không đọc được HEAD hoặc trạng thái Git của worktree.");
+    if (!head.ok || !status.ok) throw new HandoffError("RETRYABLE", "Không đọc được HEAD hoặc trạng thái Git của worktree. Hãy thử lại.");
     return {
       mode: "worktree", path: realpathSync(worktree), branch: branch.stdout, head: head.stdout,
-      dirty: Boolean(status.stdout),
+      dirty: this.hasWorktreeChanges(worktree, status.stdout, dir),
     };
   }
 
@@ -1656,21 +1656,18 @@ export class ProjectStore {
   ): void {
     const active = this.findTaskWorktree(dir, t, registered);
     if (active.locked) throw new Error(`Worktree của ${t.id} đang bị khóa trong Git.`);
-    this.checkCleanWorktree(t, active.path, dir);
+    this.checkCleanWorktree(t, active.path, dir, true);
   }
 
-  private checkCleanWorktree(t: Task, wt: string, cleanupRepo?: string): void {
+  private checkCleanWorktree(t: Task, wt: string, dir?: string, includeIgnored = false): void {
     const args = ["status", "--porcelain", "--untracked-files=all"];
-    if (cleanupRepo) args.push("--ignored=matching");
+    if (includeIgnored) args.push("--ignored=matching");
     const status = this.git(wt, args);
     if (!status.ok) {
       throw new Error(status.stderr || `Không thể kiểm tra trạng thái worktree của ${t.id} (${wt}).`);
     }
-    if (!status.stdout) return;
+    if (!this.hasWorktreeChanges(wt, status.stdout, dir)) return;
 
-    if (cleanupRepo && /^!! node_modules\/?$/.test(status.stdout) && this.sharedModulesLink(cleanupRepo, wt)) {
-      return;
-    }
     throw new Error(
       `Worktree của ${t.id} còn thay đổi chưa commit hoặc file cục bộ (${wt}). Hãy lưu lại trước khi tiếp tục.`
     );
@@ -1683,6 +1680,21 @@ export class ProjectStore {
       return;
     }
     return this.pathsEqual(realpathSync(link), realpathSync(target)) ? link : undefined;
+  }
+
+  private hasWorktreeChanges(wt: string, status: string, dir?: string): boolean {
+    if (!status) return false;
+    return !dir || !/^(?:\?\?|!!) node_modules\/?$/.test(status) || !this.sharedModulesLink(dir, wt);
+  }
+
+  private worktreePathspec(dir: string | undefined, wt: string): string[] {
+    return dir && this.sharedModulesLink(dir, wt) ? ["--", ".", ":(exclude,top)node_modules"] : [];
+  }
+
+  private stageWorktree(wt: string, pathspec: string[]) {
+    // Git treats an explicit pathspec naming an ignored entry as an error.
+    const alreadyIgnored = pathspec.length > 0 && this.git(wt, ["check-ignore", "--quiet", "--", "node_modules"]).ok;
+    return this.git(wt, ["add", "-A", ...(alreadyIgnored ? [] : pathspec)]);
   }
 
   /**
@@ -1726,14 +1738,15 @@ export class ProjectStore {
     if (t.parent) {
       const sourceWt = worktrees.find((w) => w.branch === baseBranch);
       if (sourceWt && existsSync(sourceWt.path)) {
-        const dirty = this.git(sourceWt.path, ["status", "--porcelain"]);
+        const pathspec = this.worktreePathspec(dir, sourceWt.path);
+        const dirty = this.git(sourceWt.path, ["status", "--porcelain", ...pathspec]);
         if (!dirty.ok) throw new Error(dirty.stderr || `Không thể kiểm tra nhánh mẹ "${baseBranch}".`);
         if (dirty.stdout.length > 0) {
           const all = this.tasks();
           const sourceTask =
             all.find((x) => x.branch?.trim() === baseBranch) ?? getTask(this.db, this.pid, t.parent);
           const msg = (sourceTask.commitMessage ?? "").trim() || `${sourceTask.id}: ${sourceTask.title}`;
-          const add = this.git(sourceWt.path, ["add", "-A"]);
+          const add = this.stageWorktree(sourceWt.path, pathspec);
           if (!add.ok) throw new Error(add.stderr || `Không thể stage thay đổi ở nhánh mẹ "${baseBranch}".`);
           const cm = this.git(sourceWt.path, ["commit", "-m", msg]);
           if (!cm.ok) {
@@ -1764,6 +1777,10 @@ export class ProjectStore {
     const dstModules = path.join(expectedPath, "node_modules");
     if (existsSync(srcModules) && !existsSync(dstModules)) {
       try {
+        // A directory-only ignore pattern does not match a POSIX symlink.
+        if (this.git(dir, ["check-ignore", "--quiet", "--", "node_modules/"]).ok) {
+          this.ensureGitInfoExclude(dir, "/node_modules");
+        }
         symlinkSync(srcModules, dstModules, process.platform === "win32" ? "junction" : "dir");
       } catch {
         // best-effort; ignore if symlink/junction is blocked
@@ -1840,10 +1857,11 @@ export class ProjectStore {
         }
       }
 
-      const st = this.git(gitCwd, ["status", "--porcelain"]);
+      const pathspec = t.worktree ? this.worktreePathspec(dir, gitCwd) : [];
+      const st = this.git(gitCwd, ["status", "--porcelain", ...pathspec]);
       if (!st.ok) throw new Error(st.stderr || "git status failed");
       if (st.stdout.length > 0) {
-        const add = this.git(gitCwd, ["add", "-A"]);
+        const add = this.stageWorktree(gitCwd, pathspec);
         if (!add.ok) {
           throw new Error(add.stderr || "git add failed");
         }
@@ -1900,7 +1918,7 @@ export class ProjectStore {
     }
 
     if (t.worktree) {
-      this.checkCleanWorktree(t, this.verifyTaskWorktree(dir, t));
+      this.checkCleanWorktree(t, this.verifyTaskWorktree(dir, t), dir);
     }
 
     const status = this.git(dir, ["status", "--porcelain"]);

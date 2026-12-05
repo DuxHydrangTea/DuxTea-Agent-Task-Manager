@@ -220,7 +220,7 @@ export function createApp(db?: KanbanDB, options: AppOptions = {}): Hono {
       db.removeProject(body.id ?? "");
       return c.json({ ok: true });
     } catch (err) {
-      return c.json({ error: (err as Error).message }, 400);
+      return operationError(c, err);
     }
   });
 
@@ -353,7 +353,10 @@ export function createApp(db?: KanbanDB, options: AppOptions = {}): Hono {
       return c.json({ code: "NOT_FOUND", error: (err as Error).message }, 404);
     }
     try {
-      const parsed = coordinatorHandoff.safeParse(await readJsonBody(c.req.raw, MAX_OP_BODY));
+      const body = await readJsonBody(c.req.raw, MAX_OP_BODY).catch(() => {
+        throw new HandoffError("INVALID_INPUT", "Nội dung yêu cầu bàn giao phải là JSON hợp lệ.");
+      });
+      const parsed = coordinatorHandoff.safeParse(body);
       if (!parsed.success) throw new HandoffError("INVALID_INPUT", "Yêu cầu bàn giao không hợp lệ.");
       const who = db.me();
       const id = c.req.param("id");

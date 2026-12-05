@@ -126,7 +126,7 @@ export function TaskHandoffPanel(props: { task: Task }) {
         <Show when={summary()?.snapshot}>
           {(snapshot) => (
             <>
-              <p>{snapshot().from} → {summary()?.target || "Chưa chọn người nhận"}</p>
+              <p>{summary()?.from ?? snapshot().from} → {summary()?.target || "Chưa chọn người nhận"}</p>
               <small>{snapshot().source === "agent" ? "Agent" : "Điều phối viên"} · {snapshot().by} · {new Date(snapshot().time).toLocaleString("vi-VN")}</small>
               <MarkdownView text={snapshot().note} />
               <p>Checklist lúc bàn giao · {snapshot().remaining.length} mục còn lại</p>

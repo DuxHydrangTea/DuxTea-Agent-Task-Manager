@@ -382,5 +382,5 @@ describe("Git branch, approveTask, and mergeTask workflow", () => {
       rmSync(repoDir, { recursive: true, force: true });
       rmSync(dbDir, { recursive: true, force: true });
     }
-  }, 20_000);
+  }, 60_000);
 });

@@ -115,6 +115,7 @@ export interface HandoffGit {
   head?: string;
   dirty?: boolean;
   issue?: string;
+  retryable?: boolean;
 }
 
 export interface HandoffSnapshot {

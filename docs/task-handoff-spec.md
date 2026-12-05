@@ -1,6 +1,6 @@
 # Đặc tả bàn giao và tiếp tục task
 
-**Trạng thái** · Đề xuất để triển khai
+**Trạng thái** · Triển khai theo AK-28–AK-32
 
 **Phạm vi** · Web Kanban, MCP, SQLite và Git worktree của DuxTea
 
@@ -218,3 +218,14 @@ Người điều phối chọn **Bàn giao khi agent gián đoạn** trong chi t
 - Một lần chạy tích hợp phải dùng hai kết nối SQLite hoặc hai request có barrier. Kiểm tra số event, người phụ trách cuối, revision và file trong worktree sau mỗi tranh chấp.
 - Fixture Git và SQLite có dữ liệu độc lập cho từng test. Ca thay đổi worktree tạo repo tạm, lưu manifest file/index và chỉ dọn fixture của chính test.
 - Khi nghiệm thu thực tế, điều phối viên có thể bàn giao một task còn file dở từ A cho B, B mở đúng worktree và hoàn thành task, rồi người duyệt đọc được toàn bộ lịch sử trên bảng.
+
+### Chạy kiểm thử triển khai
+
+| Phần | Cách chạy |
+| --- | --- |
+| SQLite, API, chuyển trạng thái, thu hồi phiên và hai tiến trình cạnh tranh | `bun test tests/handoffs.test.ts` |
+| MCP, quyền ghi, task con, hoàn thành và request lặp lại | `bun test tests/mcp.test.ts` |
+| Worktree thật, HEAD thay đổi, file đã stage và file chưa commit | `bun test tests/git-workflow.test.ts --timeout 40000` |
+| Web, bàn phím, focus, SSE hai tab, luồng gián đoạn và bàn giao worktree qua MCP | `bun run test:handoff:browser` |
+
+Test trình duyệt mở Chrome hoặc Edge có sẵn trên Windows. Trên hệ điều hành khác, đặt `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` tới Chromium tương thích hoặc cài Chromium cho Playwright bằng `bunx playwright-core install chromium`. Các bộ test tự tạo project và repo Git tạm của riêng chúng.
