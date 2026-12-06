@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { createApp } from "../src/server/app";
-import { KanbanDB } from "../src/store/db";
+import { TaskManagerDB } from "../src/store/db";
 import { CodeMode } from "../src/code-mode/service";
 
-const db = KanbanDB.open(":memory:", "operator");
+const db = TaskManagerDB.open(":memory:", "operator");
 try {
   const { id: project } = db.addProject("Benchmark");
   const store = db.project(project);
@@ -37,7 +37,7 @@ try {
       let offset = 0;
       const ids = [];
       do {
-        const page = kanban.tasks.list({ column: "pending_merge", limit: 8, offset });
+        const page = duxtea.tasks.list({ column: "pending_merge", limit: 8, offset });
         ids.push(...page.items.map(({ id }) => id));
         offset = page.nextOffset;
       } while (offset !== null);

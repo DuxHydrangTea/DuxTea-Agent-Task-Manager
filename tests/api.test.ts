@@ -3,11 +3,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createApp } from "../src/server/app";
-import { KanbanDB } from "../src/store/db";
+import { TaskManagerDB } from "../src/store/db";
 
-function withApi(fn: (app: ReturnType<typeof createApp>, db: KanbanDB) => Promise<void> | void) {
+function withApi(fn: (app: ReturnType<typeof createApp>, db: TaskManagerDB) => Promise<void> | void) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "ak-api-"));
-  const db = KanbanDB.open(path.join(dir, "k.db"), "me");
+  const db = TaskManagerDB.open(path.join(dir, "k.db"), "me");
   db.addProject("Demo", "");
   const app = createApp(db);
   return Promise.resolve(fn(app, db)).finally(() => {
@@ -153,7 +153,7 @@ describe("HTTP API, localOnly middleware & SSE", () => {
 
       const exportRes = await app.request("http://127.0.0.1:7777/api/p/demo/export");
       expect(exportRes.status).toBe(200);
-      expect(exportRes.headers.get("content-disposition")).toContain("kanban-demo.json");
+      expect(exportRes.headers.get("content-disposition")).toContain("tasks-demo.json");
       const exported = (await exportRes.json()) as {
         settings: { prefix: string; perms: Record<string, boolean> };
         events: unknown[];

@@ -1,6 +1,6 @@
 # Code Mode cho DuxTea
 
-Code Mode chạy JavaScript trong QuickJS WASM. Script gọi các hàm Kanban đã được cấp quyền và trả kết quả JSON. Tích hợp sử dụng endpoint MCP Streamable HTTP riêng hoặc API HTTP của dự án.
+Code Mode chạy JavaScript trong QuickJS WASM. Script gọi các hàm quản lý công việc đã được cấp quyền và trả kết quả JSON. Tích hợp sử dụng endpoint MCP Streamable HTTP riêng hoặc API HTTP của dự án.
 
 ## Bật thử trên một project
 
@@ -25,12 +25,12 @@ Payload của `run_code` có dạng sau. Tạo UUID mới cho mỗi tác vụ lo
   "requestId": "8db85d38-76b9-4d95-9ce1-70ccf80f0c6a",
   "sdkVersion": "1",
   "mode": "read",
-  "code": "async () => { const page = await kanban.tasks.list({ limit: 10 }); return page.items.map(({ id, title }) => ({ id, title })); }"
+  "code": "async () => { const page = await duxtea.tasks.list({ limit: 10 }); return page.items.map(({ id, title }) => ({ id, title })); }"
 }
 ```
 
 - Với `mode: "read"`, script chỉ có các hàm đọc. Danh sách phân trang theo `offset`, `limit` và `nextOffset`.
-- Với `mode: "draft"`, script có thêm `kanban.draft.*` nếu token có quyền tương ứng. `proposalId` trong kết quả dẫn tới đề xuất trong Cài đặt. Người điều phối kiểm tra dữ liệu trước và sau rồi **Duyệt và áp dụng** hoặc **Từ chối**. Đề xuất hết hạn sau 10 phút. Tạo và di chuyển task trong draft áp dụng cho cột kế hoạch hoặc chờ làm. Task đang thực thi có luồng vòng đời riêng.
+- Với `mode: "draft"`, script có thêm `duxtea.draft.*` nếu token có quyền tương ứng. `proposalId` trong kết quả dẫn tới đề xuất trong Cài đặt. Người điều phối kiểm tra dữ liệu trước và sau rồi **Duyệt và áp dụng** hoặc **Từ chối**. Đề xuất hết hạn sau 10 phút. Tạo và di chuyển task trong draft áp dụng cho cột kế hoạch hoặc chờ làm. Task đang thực thi có luồng vòng đời riêng.
 - Với quyền `lifecycle`, gọi tool `task_lifecycle` với đối số `command`. Tra schema cho `start`, `prepareHandoff`, `resume` và `finish`. Giữ mã phiên bàn giao ở client và gửi qua đối số lệnh. Người điều phối xác nhận bàn giao trên bảng trước khi người nhận tiếp tục.
 - API HTTP tương ứng có tiền tố `/api/p/<project-id>/code-mode`. Dùng `GET /capabilities`, `POST /runs`, `GET /runs/<runId>`, `POST /runs/<runId>/cancel` và `POST /lifecycle` với header `Authorization: Bearer <token>`. Khi hai runner đang bận, server có thể xếp tối đa hai lượt vào hàng chờ và trả `runId` ngay.
 

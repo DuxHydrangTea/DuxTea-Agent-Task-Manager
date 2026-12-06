@@ -1,15 +1,16 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import taskManagerSkill from "./guides/task-manager.md" with { type: "text" };
+import taskPlanSkill from "./guides/task-plan.md" with { type: "text" };
 
-export const DEFAULT_SKILL_URL =
-  "https://raw.githubusercontent.com/Rishang/agent-kanban/main/skills/kanban/SKILL.md";
-export const KANBAN_FILE = "kanban/SKILL.md";
+export const TASK_MANAGER_SKILL_FILE = "duxtea-agent-task-manager/SKILL.md";
+const TASK_PLAN_SKILL_FILE = "duxtea-task-plan/SKILL.md";
 export const EXTRAS = [
-  "kanban-plan/SKILL.md",
-  "kanban-plan/diagrams.md",
-  "kanban-plan/system-design.md",
-  "kanban-plan/revising.md",
-  "kanban-plan/html-plans.md",
+  TASK_PLAN_SKILL_FILE,
+  "duxtea-task-plan/diagrams.md",
+  "duxtea-task-plan/system-design.md",
+  "duxtea-task-plan/revising.md",
+  "duxtea-task-plan/html-plans.md",
 ] as const;
 
 export const MAX_SKILL_SIZE = 256 << 10; // 256 KiB
@@ -17,6 +18,14 @@ export const MAX_SKILL_SIZE = 256 << 10; // 256 KiB
 export interface SkillFile {
   rel: string;
   body: Uint8Array;
+}
+
+export function bundledSkills(): { files: SkillFile[]; skipped: Error[] } {
+  const encoder = new TextEncoder();
+  return { files: [
+    { rel: TASK_MANAGER_SKILL_FILE, body: encoder.encode(taskManagerSkill) },
+    { rel: TASK_PLAN_SKILL_FILE, body: encoder.encode(taskPlanSkill) },
+  ], skipped: [] };
 }
 
 export function isLoopbackHost(host: string): boolean {
@@ -95,12 +104,12 @@ export async function fetchAllSkills(
   rawURL: string
 ): Promise<{ files: SkillFile[]; skipped: Error[] }> {
   const body = await fetchSkill(rawURL, true);
-  const files: SkillFile[] = [{ rel: KANBAN_FILE, body }];
+  const files: SkillFile[] = [{ rel: TASK_MANAGER_SKILL_FILE, body }];
 
-  if (!rawURL.endsWith(KANBAN_FILE)) {
+  if (!rawURL.endsWith(TASK_MANAGER_SKILL_FILE)) {
     return { files, skipped: [] };
   }
-  const base = rawURL.slice(0, -KANBAN_FILE.length);
+  const base = rawURL.slice(0, -TASK_MANAGER_SKILL_FILE.length);
   const planFiles: SkillFile[] = [];
 
   for (const rel of EXTRAS) {
@@ -110,7 +119,7 @@ export async function fetchAllSkills(
     } catch (err) {
       return {
         files,
-        skipped: [new Error(`kanban-plan skill not installed: ${(err as Error).message}`)],
+        skipped: [new Error(`duxtea-task-plan skill not installed: ${(err as Error).message}`)],
       };
     }
   }

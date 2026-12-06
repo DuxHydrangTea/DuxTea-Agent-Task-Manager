@@ -1,9 +1,10 @@
 import os from "node:os";
 import path from "node:path";
-import { configDir } from "../src/cli/main";
+import { configDir, defaultDatabasePath } from "../src/cli/main";
+import { PRODUCT_NAME } from "../src/shared/brand";
 import { ROLE_CLOSED, ROLE_DONE } from "../src/shared/constants";
 import type { Check, Column } from "../src/shared/types";
-import { KanbanDB } from "../src/store/db";
+import { TaskManagerDB } from "../src/store/db";
 
 function readFlag(args: string[], name: string): string | undefined {
   const prefix = `--${name}=`;
@@ -39,17 +40,17 @@ const VI_COLUMNS: Column[] = [
 
 const args = process.argv.slice(2);
 const reset = args.includes("--reset");
-const dbPath = readFlag(args, "db") || path.join(configDir(), "kanban.db");
+const dbPath = readFlag(args, "db") || defaultDatabasePath(configDir());
 const me = currentUser();
 const repoDir = path.resolve(import.meta.dir, "..");
 
-const db = KanbanDB.open(dbPath, me);
+const db = TaskManagerDB.open(dbPath, me);
 
 try {
   if (reset) {
     const tmp = db.addProject("__seed_tmp__", "");
     for (const p of db.projects()) {
-      if (p.id === "agent-kanban-bun" || p.id === "atlas-api" || p.dir === repoDir) {
+      if (p.id === "duxtea-agent-task-manager" || p.id === "atlas-api" || p.dir === repoDir) {
         db.removeProject(p.id);
       }
     }
@@ -65,7 +66,7 @@ try {
     seedAll();
   }
 
-  console.log(`Đã tạo dữ liệu mẫu Kanban DB tại: ${dbPath}`);
+  console.log(`Đã tạo dữ liệu mẫu trong cơ sở dữ liệu tại: ${dbPath}`);
   for (const p of db.projects()) {
     const c = db.project(p.id).counts();
     console.log(`- ${p.id} ("${p.name}"): ${c.open} đang mở / ${c.total} tổng`);
@@ -75,7 +76,8 @@ try {
 }
 
 function seedAll(afterProjects?: () => void): void {
-  const mainProj = db.addProject("agent-kanban-bun", repoDir);
+  db.migrateProductProject(repoDir);
+  const mainProj = db.addProject(PRODUCT_NAME, repoDir);
   const sideProj = db.addProject("atlas-api", "");
   afterProjects?.();
 
@@ -100,7 +102,7 @@ function seedAll(afterProjects?: () => void): void {
   const stMain = main.board().settings;
   main.saveSettings(me, {
     ...stMain,
-    board: "agent-kanban-bun",
+    board: PRODUCT_NAME,
     prefix: "AK",
   });
 
@@ -234,15 +236,15 @@ function seedAll(afterProjects?: () => void): void {
     const planBody = `# Kiến trúc đồng bộ kế hoạch 2 chiều
 
 ## Tổng quan
-Giữ kế hoạch triển khai trong SQLite đồng bộ với thư mục tệp \`.agent-kanban/plans/\` để con người có thể duyệt ngay trên giao diện web hoặc xem trực tiếp trong Git diff.
+Giữ kế hoạch triển khai trong SQLite đồng bộ với thư mục tệp \`.duxtea-agent-task-manager/plans/\` để con người có thể duyệt ngay trên giao diện web hoặc xem trực tiếp trong Git diff.
 
 ## Luồng dữ liệu
 
 \`\`\`mermaid
 flowchart LR
-  Agent[AI Agent MCP] -->|set_plan| DB[(SQLite kanban.db)]
+  Agent[AI Agent MCP] -->|set_plan| DB[(SQLite tasks.db)]
   DB -->|SSE event| UI[Giao diện Kế hoạch]
-  DB -->|reconcile| FS[.agent-kanban/plans/*.md]
+  DB -->|reconcile| FS[.duxtea-agent-task-manager/plans/*.md]
   UI -->|duyệt / góp ý| DB
   FS -->|refreshPlans khi đọc| DB
 \`\`\`
@@ -257,10 +259,10 @@ flowchart LR
       column: "review",
       priority: "high",
       assignee: "claude",
-      link: "https://github.com/Rishang/agent-kanban/pull/42",
+      link: "https://github.com/DuxHydrangTea/DuxTea-Agent-Task-Manager",
       labels: ["feature", "mcp"],
       checklist: [
-        "Triển khai bộ xuất .agent-kanban/plans",
+        "Triển khai bộ xuất .duxtea-agent-task-manager/plans",
         "Hỗ trợ bình luận neo quote/section",
         "Viết test chống path traversal & kiểm tra phiên bản cũ",
       ],
@@ -268,7 +270,7 @@ flowchart LR
     main.updateTask(me, "ui", {
       id: t8.id,
       checklist: [
-        { text: "Triển khai bộ xuất .agent-kanban/plans", done: true },
+        { text: "Triển khai bộ xuất .duxtea-agent-task-manager/plans", done: true },
         { text: "Hỗ trợ bình luận neo quote/section", done: true },
         { text: "Viết test chống path traversal & kiểm tra phiên bản cũ", done: true },
       ],
@@ -316,7 +318,7 @@ flowchart LR
     // AK-10 (Hoàn thành)
     main.createTask(me, "ui", {
       title: "Đóng gói file thực thi đơn Bun nhúng sẵn frontend",
-      description: "Biên dịch CLI, backend HTTP/SSE, MCP server và giao diện SolidJS vào một file `bin/agent-kanban.exe`.",
+      description: "Biên dịch CLI, backend HTTP/SSE, MCP server và giao diện SolidJS vào một file `bin/duxtea-agent-task-manager.exe`.",
       column: "done",
       priority: "high",
       assignee: "claude",

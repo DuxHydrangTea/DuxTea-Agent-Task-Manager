@@ -11,11 +11,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
+import { PROJECT_DATA_DIR } from "../shared/brand";
 import { PLAN_STORAGE_FILES } from "../shared/constants";
 import type { Task } from "../shared/types";
 import { isHTMLPlan } from "./store";
 
-export const PLAN_DIR = ".agent-kanban/plans";
+export const PLAN_DIR = `${PROJECT_DATA_DIR}/plans`;
 export const MAX_PLAN = 1 << 20; // 1 MiB
 
 const CSS_LINK_RE = /<link rel="stylesheet" href="_assets\/plan\.css">\r?\n?/;

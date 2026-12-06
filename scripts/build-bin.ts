@@ -20,7 +20,7 @@ mkdirSync(path.join(ROOT, "bin"), { recursive: true });
 try {
   runStep(["bunx", "vite", "build"]);
   runStep(["bun", "run", "scripts/embed-assets.ts"]);
-  runStep(["bun", "build", "--compile", "src/cli/main.ts", "--outfile", "bin/agent-kanban"]);
+  runStep(["bun", "build", "--compile", "src/cli/main.ts", "--outfile", "bin/duxtea-agent-task-manager"]);
 } finally {
   runStep(["bun", "run", "scripts/embed-assets.ts", "--reset"]);
 }

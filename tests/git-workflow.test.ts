@@ -3,7 +3,8 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { KanbanDB } from "../src/store/db";
+import { LEGACY_DATA_DIR } from "../src/shared/brand";
+import { TaskManagerDB } from "../src/store/db";
 import { createApp } from "../src/server/app";
 import type { BasePushPreview, TaskWorktreeStatus } from "../src/shared/types";
 
@@ -27,10 +28,31 @@ function initTempGitRepo(): string {
 }
 
 describe("Git branch, approveTask, and mergeTask workflow", () => {
+  test("reuses an existing worktree at its previous location", () => {
+    const repo = initTempGitRepo();
+    const db = TaskManagerDB.open(":memory:", "me");
+    try {
+      const store = db.project(db.addProject("Upgrade worktree", repo).id);
+      const task = store.createTask("me", "ui", { title: "Unfinished work" });
+      const branch = `task/${task.id.toLowerCase()}`;
+      const existing = path.join(repo, LEGACY_DATA_DIR, "worktrees", task.id);
+      mkdirSync(path.dirname(existing), { recursive: true });
+      git(repo, "worktree", "add", "-b", branch, existing, "main");
+      writeFileSync(path.join(existing, "local.txt"), "uncommitted work");
+
+      expect(store.ensureTaskWorktree(task)).toMatchObject({ created: false, worktree: existing, branch });
+      expect(store.task(task.id).worktree).toBe(existing);
+      expect(readFileSync(path.join(existing, "local.txt"), "utf8")).toBe("uncommitted work");
+    } finally {
+      db.close();
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
   test("previews and pushes the confirmed base commit to its upstream branch only", async () => {
     const repoDir = initTempGitRepo();
     const remoteDir = mkdtempSync(path.join(os.tmpdir(), "duxtea-push-remote-"));
-    const db = KanbanDB.open(":memory:", "me");
+    const db = TaskManagerDB.open(":memory:", "me");
     try {
       git(remoteDir, "init", "--bare", "-b", "stable");
       git(remoteDir, "config", "user.email", "remote@example.invalid");
@@ -99,7 +121,7 @@ describe("Git branch, approveTask, and mergeTask workflow", () => {
 
   test("hands off the same worktree and preserves staged, unstaged and local files", () => {
     const repoDir = initTempGitRepo();
-    const db = KanbanDB.open(":memory:", "me");
+    const db = TaskManagerDB.open(":memory:", "me");
     try {
       db.addProject("Demo", repoDir);
       const store = db.project("demo");
@@ -153,7 +175,7 @@ describe("Git branch, approveTask, and mergeTask workflow", () => {
 
   test("reports real Git state and locally unpushed commits through the task endpoint", async () => {
     const repoDir = initTempGitRepo();
-    const db = KanbanDB.open(":memory:", "me");
+    const db = TaskManagerDB.open(":memory:", "me");
     try {
       db.addProject("Demo", repoDir);
       const store = db.project("demo");
@@ -200,7 +222,7 @@ describe("Git branch, approveTask, and mergeTask workflow", () => {
   test("validates branch names, resolves hierarchical branches, and auto-commits parent before subtask branch", () => {
     const repoDir = initTempGitRepo();
     const dbDir = mkdtempSync(path.join(os.tmpdir(), "duxtea-db-"));
-    const db = KanbanDB.open(path.join(dbDir, "k.db"), "me");
+    const db = TaskManagerDB.open(path.join(dbDir, "k.db"), "me");
     try {
       db.addProject("Demo", repoDir);
       const s = db.project("demo");
@@ -251,7 +273,7 @@ describe("Git branch, approveTask, and mergeTask workflow", () => {
   test("approveTask checks out task branch before committing, and mergeTask handles dirty tree, clean merge, and conflict abort", () => {
     const repoDir = initTempGitRepo();
     const dbDir = mkdtempSync(path.join(os.tmpdir(), "duxtea-db-"));
-    const db = KanbanDB.open(path.join(dbDir, "k.db"), "me");
+    const db = TaskManagerDB.open(path.join(dbDir, "k.db"), "me");
     try {
       db.addProject("Demo", repoDir);
       const s = db.project("demo");
@@ -325,7 +347,7 @@ describe("Git branch, approveTask, and mergeTask workflow", () => {
   test("parallel git worktree lifecycle: isolation, branch checks, safe deletion, and merge cleanup", async () => {
     const repoDir = initTempGitRepo();
     const dbDir = mkdtempSync(path.join(os.tmpdir(), "duxtea-db-"));
-    const db = KanbanDB.open(path.join(dbDir, "k.db"), "me");
+    const db = TaskManagerDB.open(path.join(dbDir, "k.db"), "me");
     try {
       writeFileSync(path.join(repoDir, ".gitignore"), "node_modules/\nlocal.env\n");
       git(repoDir, "add", ".gitignore");

@@ -1,6 +1,6 @@
 import type { Board, ProjectSummary, Task } from "../src/shared/types";
 
-const BASE = (process.env.AGENT_KANBAN_URL || "http://127.0.0.1:7777").replace(/\/+$/, "");
+const BASE = (process.env.DUXTEA_AGENT_TASK_MANAGER_URL || "http://127.0.0.1:7777").replace(/\/+$/, "");
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 let rpcSeq = 1;
@@ -17,7 +17,7 @@ async function checkHealth(): Promise<void> {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
   } catch (err) {
     console.error(`Không kết nối được server tại ${BASE}/api/health (${(err as Error).message}).`);
-    console.error("Hãy chạy server trước: .\\bin\\agent-kanban.exe serve (hoặc bun run dev)");
+    console.error("Hãy chạy server trước: .\\bin\\duxtea-agent-task-manager.exe serve (hoặc bun run dev)");
     process.exit(1);
   }
 }
@@ -29,7 +29,7 @@ async function pickProject(): Promise<string> {
   if (projects.length === 0) {
     throw new Error("Chưa có dự án nào. Hãy chạy `bun run seed:demo --reset` trước.");
   }
-  const preferred = projects.find((p) => p.id === "agent-kanban-bun") ?? projects[0];
+  const preferred = projects.find((p) => p.id === "duxtea-agent-task-manager") ?? projects[0];
   return preferred.id;
 }
 

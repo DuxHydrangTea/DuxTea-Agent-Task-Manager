@@ -17,7 +17,7 @@ import type {
   TaskInput,
   TaskPatch,
 } from "../shared/types";
-import type { KanbanDB } from "../store/db";
+import type { TaskManagerDB } from "../store/db";
 import type { ProjectStore } from "../store/store";
 import { readTaskGitStatus } from "../store/git-status";
 import { GitPushError, previewBasePush, pushBaseBranch } from "../store/git-push";
@@ -134,13 +134,13 @@ export interface AppOptions {
 }
 
 /** Creates the Hono application instance with core HTTP routes, SSE, and MCP. */
-export function createApp(db?: KanbanDB, options: AppOptions = {}): Hono {
+export function createApp(db?: TaskManagerDB, options: AppOptions = {}): Hono {
   const app = new Hono();
 
   app.use("*", localOnly);
 
   app.get("/api/health", (c) => {
-    return c.json({ ok: true, name: "agent-kanban", runtime: "bun" });
+    return c.json({ ok: true, name: "duxtea-agent-task-manager", runtime: "bun" });
   });
 
   if (!db) {
@@ -284,7 +284,7 @@ export function createApp(db?: KanbanDB, options: AppOptions = {}): Hono {
       return new Response(JSON.stringify(board, null, 2), {
         headers: {
           "Content-Type": "application/json",
-          "Content-Disposition": `attachment; filename="kanban-${store.projectID()}.json"`,
+          "Content-Disposition": `attachment; filename="tasks-${store.projectID()}.json"`,
         },
       });
     } catch (err) {
@@ -322,7 +322,7 @@ export function createApp(db?: KanbanDB, options: AppOptions = {}): Hono {
 
   app.get("/api/p/:pid/tasks/:id/git", async (c) => {
     try {
-      const pid = c.req.param("pid");
+      const pid = db.resolveProjectId(c.req.param("pid"));
       const store = db.project(pid);
       const project = db.projects().find((p) => p.id === pid);
       const task = store.task(c.req.param("id"));
@@ -346,7 +346,7 @@ export function createApp(db?: KanbanDB, options: AppOptions = {}): Hono {
   });
 
   app.on(["GET", "POST"], "/api/p/:pid/git/push", async (c) => {
-    const pid = c.req.param("pid");
+    const pid = db.resolveProjectId(c.req.param("pid"));
     const project = db.projects().find((entry) => entry.id === pid);
     if (!project) return c.json({ error: "Không tìm thấy dự án." }, 404);
     try {

@@ -16,7 +16,7 @@ import {
   startColumn,
 } from "../shared/constants";
 import type { Board, Check, Column, Label, Task } from "../shared/types";
-import type { KanbanDB } from "../store/db";
+import type { TaskManagerDB } from "../store/db";
 import { archived, type ProjectStore } from "../store/store";
 import { assertNoOpenSubtasks, finishAgentTask, openSubs, startAgentTask } from "./lifecycle";
 import { HandoffError } from "../store/handoffs";
@@ -249,10 +249,10 @@ export function createMcpServer(
   const urlNote = `task url = ${link}<id>`;
 
   const srv = new McpServer(
-    { name: "agent-kanban", version },
+    { name: "duxtea-agent-task-manager", version },
     {
       instructions:
-        `Kanban board for project ${s.projectID()}, shared live with the humans on this project. ` +
+        `Task board for project ${s.projectID()}, shared live with the humans on this project. ` +
         "Use it proactively for any non-trivial coding work:\n" +
         "1. next_task (or my_tasks) to see what to work on; create_task / create_tasks when the user asks for work that has no task yet.\n" +
         "2. start_task when you begin: it assigns you, moves the task to in progress and posts your plan.\n" +
@@ -363,14 +363,14 @@ export function createMcpServer(
         );
         if (b.settings.planStorage === PLAN_STORAGE_FILES) {
           lines.push(
-            "plans: repo files in .agent-kanban/plans/ (edit the .mdx with your own tools; set_plan path= once to link a new one; status only via set_plan)"
+            "plans: repo files in .duxtea-agent-task-manager/plans/ (edit the .mdx with your own tools; set_plan path= once to link a new one; status only via set_plan)"
           );
         } else {
           lines.push("plans: on the board (set_plan path= or body=)");
         }
         if (b.settings.ticketStorage === TICKET_STORAGE_FILES) {
           lines.push(
-            "tickets: also exported to .agent-kanban/tasks/<id>.yml for open tickets (read them for context; read-only: change tickets through these tools, file edits are overwritten)"
+            "tickets: also exported to .duxtea-agent-task-manager/tasks/<id>.yml for open tickets (read them for context; read-only: change tickets through these tools, file edits are overwritten)"
           );
         }
         lines.push(`priorities: ${b.priorities.join(">")}`);
@@ -1059,7 +1059,7 @@ export function createMcpServer(
     "plan",
     {
       description:
-        "Break a goal into kanban tasks on this board (tasks only; an implementation plan for one task is set_plan and the kanban-plan skill)",
+        "Break a goal into tasks on this board (tasks only; an implementation plan for one task is set_plan and the duxtea-task-plan skill)",
       argsSchema: {
         goal: z.string().describe("what you want built or fixed"),
       },
@@ -1071,7 +1071,7 @@ export function createMcpServer(
           content: {
             type: "text",
             text:
-              `Break this into tasks on the kanban board: ${goal}\n\n` +
+              `Break this into tasks on the task board: ${goal}\n\n` +
               "Call get_board, search list_tasks for related work, then create_tasks with 2–8 small, independently shippable tasks " +
               "(imperative titles, markdown descriptions with acceptance criteria, checklists, existing labels, sensible priorities). Reply with the task ids and urls.",
           },
@@ -1092,7 +1092,7 @@ export function createMcpServer(
           content: {
             type: "text",
             text:
-              "Give me a short standup for this kanban board: call get_board and list_tasks, then summarise what is in progress (and by whom), " +
+              "Give me a short standup for this task board: call get_board and list_tasks, then summarise what is in progress (and by whom), " +
               "what is waiting in review, anything overdue or over its WIP limit, and what next_task suggests. Include task urls.",
           },
         },
@@ -1103,12 +1103,12 @@ export function createMcpServer(
   return srv;
 }
 
-export function legacyMcpProject(db: KanbanDB, defaultProject: string, url: URL) {
-  return url.searchParams.get("project") || defaultProject || db.projects()[0]?.id || "";
+export function legacyMcpProject(db: TaskManagerDB, defaultProject: string, url: URL) {
+  return db.resolveProjectId(url.searchParams.get("project") || defaultProject || db.projects()[0]?.id || "");
 }
 
 export async function handleMcpRequest(
-  db: KanbanDB,
+  db: TaskManagerDB,
   defaultProject: string,
   version: string,
   baseURL: string,

@@ -1,13 +1,22 @@
 import { createSignal } from "solid-js";
+import { readPreference } from "./storage";
 
 export type ThemeMode = "system" | "light" | "dark";
 
 const [themeMode, setThemeMode] = createSignal<ThemeMode>(readTheme());
 const [accentColor, setAccentColor] = createSignal<string>(readAccent());
+const preference = typeof window === "undefined" ? undefined : window.matchMedia("(prefers-color-scheme: dark)");
+const [systemDark, setSystemDark] = createSignal(preference?.matches ?? false);
+preference?.addEventListener("change", (event) => setSystemDark(event.matches));
+
+export function resolvedTheme(): "light" | "dark" {
+  const mode = themeMode();
+  return mode === "system" ? (systemDark() ? "dark" : "light") : mode;
+}
 
 function readTheme(): ThemeMode {
   try {
-    const val = localStorage.getItem("kanban:theme");
+    const val = readPreference("duxtea:theme");
     if (val === "light" || val === "dark" || val === "system") return val;
   } catch {
     // ignore storage errors
@@ -17,7 +26,7 @@ function readTheme(): ThemeMode {
 
 function readAccent(): string {
   try {
-    return localStorage.getItem("kanban:accent") ?? "";
+    return readPreference("duxtea:accent") ?? "";
   } catch {
     return "";
   }
@@ -45,8 +54,8 @@ export function applyAppearance(theme = themeMode(), accent = accentColor()) {
 export function setTheme(mode: ThemeMode) {
   setThemeMode(mode);
   try {
-    if (mode === "system") localStorage.removeItem("kanban:theme");
-    else localStorage.setItem("kanban:theme", mode);
+    if (mode === "system") localStorage.removeItem("duxtea:theme");
+    else localStorage.setItem("duxtea:theme", mode);
   } catch {
     // ignore
   }
@@ -56,8 +65,8 @@ export function setTheme(mode: ThemeMode) {
 export function setAccent(color: string) {
   setAccentColor(color);
   try {
-    if (!color) localStorage.removeItem("kanban:accent");
-    else localStorage.setItem("kanban:accent", color);
+    if (!color) localStorage.removeItem("duxtea:accent");
+    else localStorage.setItem("duxtea:accent", color);
   } catch {
     // ignore
   }

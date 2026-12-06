@@ -2,6 +2,7 @@ import { readSync, writeSync } from "node:fs";
 import variant from "@jitl/quickjs-wasmfile-release-sync";
 import wasmPath from "@jitl/quickjs-wasmfile-release-sync/wasm" with { type: "file" };
 import { newQuickJSWASMModuleFromVariant, newVariant } from "quickjs-emscripten-core";
+import { LEGACY_BRAND } from "../shared/brand";
 import { encode, FrameBuffer, RunError, RUNNER_LIMITS } from "./protocol";
 
 const frames = new FrameBuffer();
@@ -27,18 +28,19 @@ function send(frame: unknown) {
 const bootstrap = `(invoke, names) => {
   const parse = JSON.parse;
   const stringify = JSON.stringify;
-  const kanban = Object.create(null);
+  const duxtea = Object.create(null);
   for (const name of parse(names)) {
     const [group, method] = name.split(".");
-    const namespace = kanban[group] ??= Object.create(null);
+    const namespace = duxtea[group] ??= Object.create(null);
     namespace[method] = (args = {}) => {
       const response = parse(invoke(name, stringify(args)));
       if (!response.ok) throw new Error(response.message);
       return response.value;
     };
   }
-  for (const namespace of Object.values(kanban)) Object.freeze(namespace);
-  Object.defineProperty(globalThis, "kanban", { value: Object.freeze(kanban) });
+  for (const namespace of Object.values(duxtea)) Object.freeze(namespace);
+  Object.defineProperty(globalThis, "duxtea", { value: Object.freeze(duxtea) });
+  Object.defineProperty(globalThis, ${JSON.stringify(LEGACY_BRAND)}, { value: duxtea });
   Object.defineProperty(globalThis, "__encodeResult", { value: stringify });
 }`;
 

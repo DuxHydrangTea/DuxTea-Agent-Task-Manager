@@ -47,7 +47,7 @@ export async function runMcpDiagnostics(
     const health = await request(new URL("/api/health", endpoint), { signal });
     if (!health.ok) throw new Error(`HTTP ${health.status}`);
     const backend = await health.json();
-    if (backend.ok !== true || backend.name !== "agent-kanban") throw new Error("Phản hồi backend không hợp lệ.");
+    if (backend.ok !== true || backend.name !== "duxtea-agent-task-manager") throw new Error("Phản hồi backend không hợp lệ.");
     report(stage, { ok: true, detail: "Backend DuxTea đang phản hồi." });
 
     stage = "initialize";

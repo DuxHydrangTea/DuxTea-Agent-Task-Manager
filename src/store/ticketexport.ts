@@ -2,7 +2,7 @@ import { closeSync, mkdirSync, openSync, readdirSync, readSync, unlinkSync } fro
 import path from "node:path";
 import { TICKET_STORAGE_FILES, finishedSet } from "../shared/constants";
 import type { Task } from "../shared/types";
-import type { KanbanDB } from "./db";
+import type { TaskManagerDB } from "./db";
 import { planFile, writeFileAtomic } from "./planfile";
 import { getColumns, getSettings, getTasks } from "./store";
 import {
@@ -13,7 +13,7 @@ import {
   ticketFileOf,
 } from "./ticketfile";
 
-function projectDir(db: KanbanDB, pid: string): string {
+function projectDir(db: TaskManagerDB, pid: string): string {
   const row = db.db
     .query(`SELECT dir FROM projects WHERE id=?`)
     .get(pid) as { dir: string } | null;
@@ -35,7 +35,7 @@ function isGeneratedTicket(filePath: string): boolean {
   }
 }
 
-export function renderTickets(db: KanbanDB, pid: string): Map<string, string> {
+export function renderTickets(db: TaskManagerDB, pid: string): Map<string, string> {
   const cols = getColumns(db.db, pid);
   const tasks = getTasks(db.db, pid, true);
   const finished = finishedSet(cols);
@@ -59,7 +59,7 @@ export function renderTickets(db: KanbanDB, pid: string): Map<string, string> {
   return want;
 }
 
-export function syncTicketFiles(db: KanbanDB, pid: string): void {
+export function syncTicketFiles(db: TaskManagerDB, pid: string): void {
   const dir = projectDir(db, pid);
   if (!dir) return;
 
@@ -100,7 +100,7 @@ export function syncTicketFiles(db: KanbanDB, pid: string): void {
   }
 }
 
-export function exportTicketsSafe(db: KanbanDB, pid: string): boolean {
+export function exportTicketsSafe(db: TaskManagerDB, pid: string): boolean {
   try {
     syncTicketFiles(db, pid);
     return true;

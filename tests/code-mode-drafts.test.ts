@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
-import { KanbanDB } from "../src/store/db";
+import { TaskManagerDB } from "../src/store/db";
 import { CodeMode } from "../src/code-mode/service";
 import { randomUUID } from "../src/code-mode/common";
 
 test("draft proposals are inert until approved, audited, replayable, and invalidated by edits", async () => {
-  const db = KanbanDB.open(":memory:", "operator");
+  const db = TaskManagerDB.open(":memory:", "operator");
   try {
     const service = new CodeMode(db);
     const project = db.addProject("Draft", "");
@@ -16,8 +16,8 @@ test("draft proposals are inert until approved, audited, replayable, and invalid
     const credential = service.check(id, project.id);
     const run = (code: string) => service.run(credential, { mode: "draft", sdkVersion: "1", code, requestId: randomUUID() });
     const proposal = await run(`() => {
-      kanban.draft.patchTask({ id: "${existing.id}", title: "Changed" });
-      kanban.draft.createTask({ title: "New" });
+      duxtea.draft.patchTask({ id: "${existing.id}", title: "Changed" });
+      duxtea.draft.createTask({ title: "New" });
       return "Two operations";
     }`);
     expect(proposal).toMatchObject({ status: "succeeded", result: "Two operations" });
@@ -33,15 +33,15 @@ test("draft proposals are inert until approved, audited, replayable, and invalid
     expect(store.tasks().map((task) => task.title)).toEqual(["Changed", "New"]);
     expect(store.events(10)).toContainEqual(expect.objectContaining({ action: "code_mode_applied", who: "operator", taskId: existing.id }));
 
-    const stale = await run(`() => kanban.draft.addComment({ id: "${existing.id}", text: "Stale" })`);
+    const stale = await run(`() => duxtea.draft.addComment({ id: "${existing.id}", text: "Stale" })`);
     store.updateTask("operator", "ui", { id: existing.id, description: "Edited outside the proposal" });
     expect(() => decide(stale.proposalId!, { ...input, requestId: randomUUID() })).toThrow("Board changed");
     expect(service.drafts.list(project.id)[0]?.status).toBe("stale");
     expect(store.task(existing.id).comments).toEqual([]);
 
     const invalid = await run(`() => {
-      kanban.draft.createTask({ title: "Do not create" });
-      try { kanban.draft.patchTask({ id: "${existing.id}", assignee: "unknown" }); } catch {}
+      duxtea.draft.createTask({ title: "Do not create" });
+      try { duxtea.draft.patchTask({ id: "${existing.id}", assignee: "unknown" }); } catch {}
       return null;
     }`);
     expect(invalid).toMatchObject({ status: "failed", error: { code: "INVALID_REQUEST" } });
@@ -49,8 +49,8 @@ test("draft proposals are inert until approved, audited, replayable, and invalid
     expect(store.tasks()).toHaveLength(2);
 
     const rollback = await run(`() => {
-      kanban.draft.patchTask({ id: "${existing.id}", title: "Rolled back" });
-      kanban.draft.createTask({ title: "Fail on insert" });
+      duxtea.draft.patchTask({ id: "${existing.id}", title: "Rolled back" });
+      duxtea.draft.createTask({ title: "Fail on insert" });
       return null;
     }`);
     expect(rollback.status).toBe("succeeded");

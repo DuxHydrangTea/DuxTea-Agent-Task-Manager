@@ -3,7 +3,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { KanbanDB } from "../src/store/db";
+import { TaskManagerDB } from "../src/store/db";
 import { HandoffError } from "../src/store/handoffs";
 import { createApp } from "../src/server/app";
 import type { HandoffState } from "../src/shared/types";
@@ -12,7 +12,7 @@ const capability = () => randomBytes(32).toString("base64url");
 const handoffRequest = (id: string, expectedRevision: number) => ({ id, expectedRevision, requestId: randomUUID() });
 
 function fixture(pathname = ":memory:") {
-  const db = KanbanDB.open(pathname, "me");
+  const db = TaskManagerDB.open(pathname, "me");
   db.addProject("Demo");
   const store = db.project("demo");
   for (const agent of ["alpha", "beta", "gamma"]) store.joinAgent(agent);
@@ -63,7 +63,7 @@ describe("task handoff storage", () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "duxtea-busy-"));
     const filename = path.join(dir, "board.db");
     const { db, store, task } = fixture(filename);
-    const writer = KanbanDB.open(filename, "me");
+    const writer = TaskManagerDB.open(filename, "me");
     try {
       db.db.exec("PRAGMA busy_timeout=30");
       store.handoffs.prepare("alpha", "mcp", { ...handoffRequest(task.id, 0), note: "Pending" });
@@ -157,7 +157,7 @@ describe("task handoff storage", () => {
     db.db.exec("DROP TRIGGER remove_task_handoffs");
     db.db.exec("DROP TABLE task_handoff_requests; DROP TABLE task_handoff_history; DROP TABLE task_handoffs");
     db.close();
-    const upgraded = KanbanDB.open(filename, "me");
+    const upgraded = TaskManagerDB.open(filename, "me");
     try {
       const current = upgraded.project("demo");
       expect(current.task(task.id)).toEqual(before);
@@ -356,7 +356,7 @@ describe("task handoff storage", () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "duxtea-handoff-"));
     const filename = path.join(dir, "board.db");
     const { db, store, task } = fixture(filename);
-    const second = KanbanDB.open(filename, "me");
+    const second = TaskManagerDB.open(filename, "me");
     try {
       const remote = second.project("demo");
       store.handoffs.prepare("alpha", "mcp", { ...handoffRequest(task.id, 0), note: "Pending" });

@@ -1,4 +1,5 @@
 import { Database } from "bun:sqlite";
+import { LEGACY_PROJECT_ID, PRODUCT_NAME, PRODUCT_SLUG } from "../shared/brand";
 import {
   ROLE_DONE,
   ROLE_CLOSED,
@@ -63,7 +64,7 @@ export type NotifyFn = (project: string, event: Event) => void;
 export type ReconcileHook = (pid: string) => void;
 export type RefreshPlansHook = (pid: string) => void;
 
-export class KanbanDB {
+export class TaskManagerDB {
   readonly db: Database;
   readonly path: string;
   private readonly userMe: string;
@@ -80,12 +81,12 @@ export class KanbanDB {
     this.userMe = me;
   }
 
-  static open(path: string, me: string): KanbanDB {
+  static open(path: string, me: string): TaskManagerDB {
     const db = new Database(path, { create: true });
     db.exec("PRAGMA journal_mode = WAL;");
     db.exec("PRAGMA busy_timeout = 5000;");
 
-    const instance = new KanbanDB(db, path, me);
+    const instance = new TaskManagerDB(db, path, me);
     try {
       for (const stmt of SCHEMA_STATEMENTS) {
         db.exec(stmt);
@@ -291,6 +292,7 @@ export class KanbanDB {
   }
 
   project(id: string): ProjectStore {
+    id = this.resolveProjectId(id);
     const row = this.db
       .query(`SELECT count(*) AS n FROM projects WHERE id=?`)
       .get(id) as { n: number };
@@ -314,6 +316,40 @@ export class KanbanDB {
       ...(row.dir ? { dir: row.dir } : {}),
       created: row.created,
     };
+  }
+
+  migrateProductProject(dir: string): void {
+    this.db.transaction(() => {
+      if (this.projectByDir(dir)?.id !== LEGACY_PROJECT_ID) return;
+      if (this.db.query("SELECT 1 FROM projects WHERE id=?").get(PRODUCT_SLUG)) return;
+
+      for (const table of ["columns", "labels", "tasks", "comments", "events", "task_handoffs",
+        "task_handoff_history", "task_handoff_requests"]) {
+        this.db.query(`UPDATE ${table} SET project=? WHERE project=?`).run(PRODUCT_SLUG, LEGACY_PROJECT_ID);
+      }
+      for (const table of ["code_mode_projects", "code_mode_credentials", "code_mode_runs",
+        "code_mode_proposals", "code_mode_lifecycle"]) {
+        if (this.db.query("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(table)) {
+          this.db.query(`UPDATE ${table} SET pid=? WHERE pid=?`).run(PRODUCT_SLUG, LEGACY_PROJECT_ID);
+        }
+      }
+      for (const prefix of ["settings", "seq"]) {
+        this.db.query("UPDATE meta SET key=? WHERE key=?")
+          .run(`${prefix}:${PRODUCT_SLUG}`, `${prefix}:${LEGACY_PROJECT_ID}`);
+      }
+      this.db.query("UPDATE projects SET id=?,name=? WHERE id=?")
+        .run(PRODUCT_SLUG, PRODUCT_NAME, LEGACY_PROJECT_ID);
+      putMeta(this.db, "migrated:product-project", true);
+    }).immediate();
+  }
+
+  resolveProjectId(id: string): string {
+    if (id === LEGACY_PROJECT_ID && this.db.query(`SELECT 1 FROM projects
+      WHERE id=? AND EXISTS (SELECT 1 FROM meta WHERE key='migrated:product-project')
+      AND NOT EXISTS (SELECT 1 FROM projects WHERE id=?)`).get(PRODUCT_SLUG, id)) {
+      return PRODUCT_SLUG;
+    }
+    return id;
   }
 
   addProject(name: string, dir = ""): Project {
@@ -397,6 +433,7 @@ export class KanbanDB {
   }
 
   renameProject(id: string, name: string): void {
+    id = this.resolveProjectId(id);
     const trimmed = name.trim();
     if (!trimmed || trimmed.length > 64) {
       throw new Error("project name must be 1-64 characters");
@@ -431,6 +468,7 @@ export class KanbanDB {
   }
 
   removeProject(id: string): void {
+    id = this.resolveProjectId(id);
     this.write(() => {
       if (this.project(id).hasOpenHandoffs()) throw new HandoffError("CONFLICT", "Dự án có task đang bàn giao hoặc giữ phiên.");
       const row = this.db.query(`SELECT count(*) AS n FROM projects`).get() as { n: number };

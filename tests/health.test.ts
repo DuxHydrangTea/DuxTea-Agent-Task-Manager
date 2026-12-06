@@ -9,7 +9,7 @@ describe("GET /api/health", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
       ok: true,
-      name: "agent-kanban",
+      name: "duxtea-agent-task-manager",
       runtime: "bun",
     });
   });

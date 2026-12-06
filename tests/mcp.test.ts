@@ -25,7 +25,7 @@ import {
 import { createApp } from "../src/server/app";
 import { ROLE_CLOSED, ROLE_DONE } from "../src/shared/constants";
 import type { Column, Task } from "../src/shared/types";
-import { KanbanDB } from "../src/store/db";
+import { TaskManagerDB } from "../src/store/db";
 import { mcpDiagnosticURL, runMcpDiagnostics } from "../src/web/lib/mcp-diagnostics";
 
 const cols: Column[] = [
@@ -182,7 +182,7 @@ async function mcpRpc(
 
 describe("MCP Streamable HTTP endpoint", () => {
   test("requires finish permission for the merge queue and routes direct completion by branch", async () => {
-    const db = KanbanDB.open(":memory:", "me");
+    const db = TaskManagerDB.open(":memory:", "me");
     try {
       db.addProject("Demo");
       const store = db.project("demo");
@@ -214,7 +214,7 @@ describe("MCP Streamable HTTP endpoint", () => {
   });
 
   test("only the acquired handoff lease can edit, finish or create related work", async () => {
-    const db = KanbanDB.open(":memory:", "me");
+    const db = TaskManagerDB.open(":memory:", "me");
     try {
       db.addProject("Demo", "");
       const store = db.project("demo");
@@ -277,7 +277,7 @@ describe("MCP Streamable HTTP endpoint", () => {
   });
 
   test("board diagnostics distinguish health, MCP handshake, and tool discovery", async () => {
-    const db = KanbanDB.open(":memory:", "me");
+    const db = TaskManagerDB.open(":memory:", "me");
     try {
       db.addProject("Demo", "");
       const app = createApp(db);
@@ -316,7 +316,7 @@ describe("MCP Streamable HTTP endpoint", () => {
 
   test("start_task leaves the task untouched when worktree setup fails", async () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "ak-mcp-"));
-    const db = KanbanDB.open(path.join(dir, "k.db"), "me");
+    const db = TaskManagerDB.open(path.join(dir, "k.db"), "me");
     try {
       db.addProject("Demo", "");
       const s = db.project("demo");
@@ -346,7 +346,7 @@ describe("MCP Streamable HTTP endpoint", () => {
 
   test("handles initialize, tools/list, 4-call agent loop, guardrails, and prompts", async () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "ak-mcp-"));
-    const db = KanbanDB.open(path.join(dir, "k.db"), "me");
+    const db = TaskManagerDB.open(path.join(dir, "k.db"), "me");
     try {
       db.addProject("Demo", "");
       const s = db.project("demo");
@@ -513,7 +513,7 @@ describe("MCP Streamable HTTP endpoint", () => {
 
   test("returns 405 Method Not Allowed for GET and DELETE on stateless /mcp", async () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "ak-mcp-405-"));
-    const db = KanbanDB.open(path.join(dir, "k.db"), "me");
+    const db = TaskManagerDB.open(path.join(dir, "k.db"), "me");
     try {
       db.addProject("Demo", "");
       const app = createApp(db, { defaultProject: "demo", version: "0.1.0", baseURL: "http://127.0.0.1:7777" });

@@ -10,7 +10,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { defaultColumns } from "../src/shared/constants";
-import { KanbanDB } from "../src/store/db";
+import { TaskManagerDB } from "../src/store/db";
 import {
   TICKET_DIR,
   TICKET_HEADER,
@@ -153,7 +153,7 @@ describe("ticketfile", () => {
     const root = makeTempDir();
     const repoDir = path.join(root, "repo");
     mkdirSync(repoDir, { recursive: true });
-    const db = KanbanDB.open(path.join(root, "kanban.db"), "me");
+    const db = TaskManagerDB.open(path.join(root, "tasks.db"), "me");
 
     try {
       const p = db.addProject("Repo", repoDir);

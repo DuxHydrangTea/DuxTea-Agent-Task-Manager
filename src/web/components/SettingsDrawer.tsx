@@ -301,7 +301,7 @@ export function SettingsDrawer() {
                     }
                   >
                     <option value="">Chỉ lưu trong cơ sở dữ liệu</option>
-                    <option value="files">Đồng bộ 2 chiều (.agent-kanban/plans/)</option>
+                    <option value="files">Đồng bộ 2 chiều (.duxtea-agent-task-manager/plans/)</option>
                   </select>
                 </div>
 
@@ -315,7 +315,7 @@ export function SettingsDrawer() {
                     }
                   >
                     <option value="">Chỉ lưu trong cơ sở dữ liệu</option>
-                    <option value="files">Xuất tệp YAML (.agent-kanban/tasks/)</option>
+                    <option value="files">Xuất tệp YAML (.duxtea-agent-task-manager/tasks/)</option>
                   </select>
                 </div>
 

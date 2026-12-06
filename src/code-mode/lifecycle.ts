@@ -3,7 +3,7 @@ import { finishAgentTask, startAgentTask } from "../mcp/lifecycle";
 import { normID } from "../mcp/server";
 import { HandoffLeasesSchema, PrepareHandoffSchema, ResumeTaskSchema } from "../mcp/schemas";
 import type { Board } from "../shared/types";
-import type { KanbanDB } from "../store/db";
+import type { TaskManagerDB } from "../store/db";
 import { HandoffError } from "../store/handoffs";
 import { CodeModeError, digest, parse } from "./common";
 import { visibleTask } from "./read";
@@ -34,7 +34,7 @@ function lifecycleError(error: unknown) {
 }
 
 export class Lifecycle {
-  constructor(private readonly kdb: KanbanDB) {
+  constructor(private readonly kdb: TaskManagerDB) {
     kdb.db.exec(`CREATE TABLE IF NOT EXISTS code_mode_lifecycle (
       pid TEXT NOT NULL, agent TEXT NOT NULL, request_id TEXT NOT NULL, action TEXT NOT NULL, task_id TEXT NOT NULL,
       fingerprint TEXT NOT NULL, state TEXT NOT NULL, result TEXT, created INTEGER NOT NULL,

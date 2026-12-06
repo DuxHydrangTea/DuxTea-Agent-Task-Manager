@@ -10,7 +10,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { PLAN_STORAGE_FILES } from "../src/shared/constants";
-import { KanbanDB } from "../src/store/db";
+import { TaskManagerDB } from "../src/store/db";
 import {
   PLAN_DIR,
   newPlanPath,
@@ -89,10 +89,10 @@ describe("plan files & two-way sync", () => {
     }
   });
 
-  test("two-way sync between board and .agent-kanban/plans/", () => {
+  test("two-way sync between board and .duxtea-agent-task-manager/plans/", () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "ak-pf-db-"));
     const repo = mkdtempSync(path.join(os.tmpdir(), "ak-pf-repo-"));
-    const db = KanbanDB.open(path.join(dir, "k.db"), "me");
+    const db = TaskManagerDB.open(path.join(dir, "k.db"), "me");
     try {
       const p = db.addProject("Spec", repo);
       const s = db.project(p.id);

@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import {
   EXTRAS,
-  KANBAN_FILE,
+  TASK_MANAGER_SKILL_FILE,
   MAX_SKILL_SIZE,
   fetchAllSkills,
   fetchSkill,
@@ -45,14 +45,14 @@ afterEach(() => {
 
 describe("skill sync", () => {
   test("fetchSkill downloads valid SKILL.md", async () => {
-    const want = "---\nname: kanban\n---\nbody\n";
+    const want = "---\nname: duxtea-agent-task-manager\n---\nbody\n";
     const base = startServer(() => new Response(want));
     const got = await fetchSkill(`${base}/SKILL.md`, true);
     expect(new TextDecoder().decode(got)).toBe(want);
   });
 
   test("fetchSkill follows safe loopback redirect", async () => {
-    const want = "---\nname: kanban\n---\nredirected\n";
+    const want = "---\nname: duxtea-agent-task-manager\n---\nredirected\n";
     const base = startServer((req) => {
       const url = new URL(req.url);
       if (url.pathname === "/old") {
@@ -97,15 +97,15 @@ describe("skill sync", () => {
     const r2 = makeTempDir();
     const written = installSkills(
       [
-        { rel: KANBAN_FILE, body: new TextEncoder().encode("kanban") },
-        { rel: "kanban-plan/SKILL.md", body: new TextEncoder().encode("plan") },
+        { rel: TASK_MANAGER_SKILL_FILE, body: new TextEncoder().encode("duxtea-agent-task-manager") },
+        { rel: "duxtea-task-plan/SKILL.md", body: new TextEncoder().encode("plan") },
       ],
       r1,
       r2
     );
     expect(written).toHaveLength(4);
-    expect(readFileSync(path.join(r1, KANBAN_FILE), "utf8")).toBe("kanban");
-    expect(readFileSync(path.join(r2, "kanban-plan/SKILL.md"), "utf8")).toBe("plan");
+    expect(readFileSync(path.join(r1, TASK_MANAGER_SKILL_FILE), "utf8")).toBe("duxtea-agent-task-manager");
+    expect(readFileSync(path.join(r2, "duxtea-task-plan/SKILL.md"), "utf8")).toBe("plan");
   });
 
   test("fetchAllSkills downloads full tree when available", async () => {
@@ -120,33 +120,33 @@ describe("skill sync", () => {
       return new Response("not found", { status: 404 });
     });
 
-    const { files, skipped } = await fetchAllSkills(`${base}/skills/${KANBAN_FILE}`);
+    const { files, skipped } = await fetchAllSkills(`${base}/skills/${TASK_MANAGER_SKILL_FILE}`);
     expect(skipped).toHaveLength(0);
     expect(files).toHaveLength(1 + EXTRAS.length);
-    expect(files[0].rel).toBe(KANBAN_FILE);
+    expect(files[0].rel).toBe(TASK_MANAGER_SKILL_FILE);
   });
 
   test("fetchAllSkills skips missing extras gracefully", async () => {
     const base = startServer((req) => {
       const url = new URL(req.url);
-      if (url.pathname === `/skills/${KANBAN_FILE}`) {
-        return new Response("---\nname: kanban\n---\n");
+      if (url.pathname === `/skills/${TASK_MANAGER_SKILL_FILE}`) {
+        return new Response("---\nname: duxtea-agent-task-manager\n---\n");
       }
       return new Response("missing", { status: 404 });
     });
 
-    const { files, skipped } = await fetchAllSkills(`${base}/skills/${KANBAN_FILE}`);
+    const { files, skipped } = await fetchAllSkills(`${base}/skills/${TASK_MANAGER_SKILL_FILE}`);
     expect(files).toHaveLength(1);
-    expect(files[0].rel).toBe(KANBAN_FILE);
+    expect(files[0].rel).toBe(TASK_MANAGER_SKILL_FILE);
     expect(skipped).toHaveLength(1);
-    expect(skipped[0].message).toContain("kanban-plan");
+    expect(skipped[0].message).toContain("duxtea-task-plan");
   });
 
   test("fetchAllSkills returns only main skill on non-standard path", async () => {
     const base = startServer(() => new Response("---\nname: custom\n---\nhi\n"));
     const { files, skipped } = await fetchAllSkills(`${base}/mirror/SKILL.md`);
     expect(files).toHaveLength(1);
-    expect(files[0].rel).toBe(KANBAN_FILE);
+    expect(files[0].rel).toBe(TASK_MANAGER_SKILL_FILE);
     expect(skipped).toHaveLength(0);
   });
 
@@ -154,7 +154,7 @@ describe("skill sync", () => {
     const base = startServer((req) => {
       const url = new URL(req.url);
       if (url.pathname.endsWith("/SKILL.md")) {
-        return new Response("---\nname: kanban\n---\n");
+        return new Response("---\nname: duxtea-agent-task-manager\n---\n");
       }
       if (url.pathname.endsWith("/diagrams.md")) {
         return new Response("<html>404</html>");
@@ -162,10 +162,10 @@ describe("skill sync", () => {
       return new Response("# Reference\n");
     });
 
-    const { files, skipped } = await fetchAllSkills(`${base}/skills/${KANBAN_FILE}`);
+    const { files, skipped } = await fetchAllSkills(`${base}/skills/${TASK_MANAGER_SKILL_FILE}`);
     expect(skipped).toHaveLength(1);
-    expect(files).toHaveLength(1); // whole kanban-plan bundle skipped when diagrams.md is invalid HTML
-    expect(files.some((f) => f.rel === "kanban-plan/diagrams.md")).toBe(false);
+    expect(files).toHaveLength(1); // whole duxtea-task-plan bundle skipped when diagrams.md is invalid HTML
+    expect(files.some((f) => f.rel === "duxtea-task-plan/diagrams.md")).toBe(false);
     expect(existsSync(path.join(makeTempDir(), "nonexistent"))).toBe(false);
   });
 });

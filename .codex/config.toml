@@ -1,2 +1,2 @@
 [mcp_servers.board]
-url = "http://127.0.0.1:7777/mcp?agent=codex&project=agent-kanban-bun"
+url = "http://127.0.0.1:7777/mcp?agent=codex&project=duxtea-agent-task-manager"

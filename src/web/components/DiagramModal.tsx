@@ -1,17 +1,34 @@
-import { Show, createEffect, createSignal } from "solid-js";
-import { closeDiagramModal, diagramHtml } from "../lib/markdown";
+import { Show, createEffect, createSignal, onCleanup } from "solid-js";
+import { activeDiagram, closeDiagramModal, renderMermaid, type DiagramPreview } from "../lib/markdown";
+import { resolvedTheme } from "../state/theme";
 
 export function DiagramModal() {
   const [scale, setScale] = createSignal(1);
   const [dragging, setDragging] = createSignal(false);
+  const [rendered, setRendered] = createSignal<{ diagram: DiagramPreview; html: string }>();
   let stageRef: HTMLDivElement | undefined;
   let dragStart = { x: 0, y: 0, scrollLeft: 0, scrollTop: 0 };
 
   createEffect(() => {
-    if (diagramHtml() !== null) {
+    if (activeDiagram() !== null) {
       setScale(1);
     }
   });
+
+  createEffect(() => {
+    const diagram = activeDiagram();
+    if (diagram?.source === undefined) return;
+    let current = true;
+    onCleanup(() => { current = false; });
+    void renderMermaid(diagram.source, resolvedTheme()).then((html) => {
+      if (current) setRendered({ diagram, html });
+    }, () => {});
+  });
+
+  function previewHtml(diagram: DiagramPreview) {
+    const value = rendered();
+    return value?.diagram === diagram ? value.html : diagram.html;
+  }
 
   function onWheel(e: WheelEvent) {
     if (!e.ctrlKey && !e.metaKey) return;
@@ -21,8 +38,8 @@ export function DiagramModal() {
   }
 
   return (
-    <Show when={diagramHtml()}>
-      {(html) => (
+    <Show when={activeDiagram()}>
+      {(diagram) => (
         <div
           class="dg-overlay"
           role="dialog"
@@ -82,7 +99,7 @@ export function DiagramModal() {
                 transform: `scale(${scale()})`,
                 "transform-origin": "center center",
               }}
-              innerHTML={html()}
+              innerHTML={previewHtml(diagram())}
             />
           </div>
         </div>

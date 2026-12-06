@@ -3,24 +3,25 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createApp } from "../server/app";
+import { DATABASE_FILE, LEGACY_BRAND, PRODUCT_NAME, PRODUCT_SLUG } from "../shared/brand";
 import type { Project } from "../shared/types";
-import { DEFAULT_SKILL_URL, fetchAllSkills, installSkills } from "../skill/skill";
-import { KanbanDB } from "../store/db";
-import { envOr, loadEnvFile, warnLegacyEnv } from "./env";
+import { bundledSkills, fetchAllSkills, installSkills } from "../skill/skill";
+import { TaskManagerDB } from "../store/db";
+import { envOr, inheritLegacyEnv, loadEnvFile } from "./env";
 
 const VERSION = "0.1.0";
 
-const USAGE = `agent-kanban — kanban boards for humans and coding agents
+const USAGE = `${PRODUCT_NAME} — task boards for humans and coding agents
 
 Usage:
-  agent-kanban [serve] [--addr 127.0.0.1:7777] [--db FILE]
+  duxtea-agent-task-manager [serve] [--addr 127.0.0.1:7777] [--db FILE]
       Start the server and register the current project (git root, or this folder).
       If a server is already running, just register the project with it.
-  agent-kanban skill sync [--global] [--dir DIR]... [--url URL]
-  agent-kanban version
+  duxtea-agent-task-manager skill sync [--global] [--dir DIR]... [--url URL]
+  duxtea-agent-task-manager version
 
-Everything lives in the config folder ($AGENT_KANBAN_CONFIG_PATH, default ~/.config/kanban):
-  kanban.db       every project's board
+Everything lives in the config folder ($DUXTEA_AGENT_TASK_MANAGER_CONFIG_PATH, default ~/.config/duxtea-agent-task-manager):
+  ${DATABASE_FILE}   every project's board
   settings.json   addr, user
   .env            environment overrides
 
@@ -37,8 +38,8 @@ interface AddrParts {
   port: number;
 }
 
-const ENV_TEMPLATE = `# agent-kanban configuration. Real environment variables win over this file.
-# AGENT_KANBAN_ADDR=127.0.0.1:7777
+const ENV_TEMPLATE = `# duxtea-agent-task-manager configuration. Real environment variables win over this file.
+# DUXTEA_AGENT_TASK_MANAGER_ADDR=127.0.0.1:7777
 `;
 
 function parseAddr(raw: string): AddrParts {
@@ -93,16 +94,24 @@ function hasFlag(args: string[], name: string): boolean {
 }
 
 export function configDir(): string {
-  const envDir = process.env.AGENT_KANBAN_CONFIG_PATH;
-  const dir = envDir
-    ? path.resolve(envDir)
-    : process.platform === "win32" && process.env.APPDATA
-      ? path.join(process.env.APPDATA, "kanban")
-      : process.platform === "darwin"
-        ? path.join(os.homedir(), "Library", "Application Support", "kanban")
-        : path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "kanban");
+  inheritLegacyEnv();
+  const envDir = process.env.DUXTEA_AGENT_TASK_MANAGER_CONFIG_PATH;
+  const root = process.platform === "win32" && process.env.APPDATA
+    ? process.env.APPDATA
+    : process.platform === "darwin"
+      ? path.join(os.homedir(), "Library", "Application Support")
+      : process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config");
+  const current = path.join(root, PRODUCT_SLUG);
+  const previous = path.join(root, LEGACY_BRAND);
+  const dir = envDir ? path.resolve(envDir) : !existsSync(current) && existsSync(previous) ? previous : current;
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   return dir;
+}
+
+export function defaultDatabasePath(dir: string): string {
+  const current = path.join(dir, DATABASE_FILE);
+  const previous = path.join(dir, `${LEGACY_BRAND}.db`);
+  return !existsSync(current) && existsSync(previous) ? previous : current;
 }
 
 function loadSettings(dir: string): CliSettings {
@@ -119,16 +128,26 @@ function loadSettings(dir: string): CliSettings {
   };
 }
 
+function projectInfo(dir: string): { dir: string; name: string } {
+  try {
+    const pkg = JSON.parse(readFileSync(path.join(dir, "package.json"), "utf8"));
+    if (pkg?.name === PRODUCT_SLUG) return { dir, name: PRODUCT_NAME };
+  } catch {
+    // Other registered folders may have no package manifest.
+  }
+  return { dir, name: path.basename(dir) || "project" };
+}
+
 function currentProjectInfo(): { dir: string; name: string } {
   let cur = process.cwd();
   while (true) {
     if (existsSync(path.join(cur, ".git"))) {
-      return { dir: cur, name: path.basename(cur) || "project" };
+      return projectInfo(cur);
     }
     const parent = path.dirname(cur);
     if (parent === cur) {
       const wd = process.cwd();
-      return { dir: wd, name: path.basename(wd) || "project" };
+      return projectInfo(wd);
     }
     cur = parent;
   }
@@ -174,16 +193,16 @@ async function serve(args: string[]): Promise<void> {
     writeFileSync(envPath, ENV_TEMPLATE, { mode: 0o600 });
   }
   loadEnvFile(envPath);
-  warnLegacyEnv();
+  inheritLegacyEnv();
 
   const st = loadSettings(dir);
-  const rawAddr = readFlag(args, "addr") || envOr("AGENT_KANBAN_ADDR", st.addr);
-  const dbPath = readFlag(args, "db") || envOr("AGENT_KANBAN_DB", path.join(dir, "kanban.db"));
+  const rawAddr = readFlag(args, "addr") || envOr("DUXTEA_AGENT_TASK_MANAGER_ADDR", st.addr);
+  const dbPath = readFlag(args, "db") || envOr("DUXTEA_AGENT_TASK_MANAGER_DB", defaultDatabasePath(dir));
   const { dir: projDir, name: projName } = currentProjectInfo();
   const { hostname, port } = parseAddr(rawAddr);
 
   let server: ReturnType<typeof Bun.serve> | null = null;
-  let db: KanbanDB | null = null;
+  let db: TaskManagerDB | null = null;
   let boundApp: ReturnType<typeof createApp> | null = null;
 
   try {
@@ -197,7 +216,7 @@ async function serve(args: string[]): Promise<void> {
     try {
       const p = await registerWithRunning(rawAddr, projName, projDir);
       console.log(
-        `agent-kanban is already running at http://${rawAddr}\n` +
+        `duxtea-agent-task-manager is already running at http://${rawAddr}\n` +
           `  project  ${p.name} (${p.id})\n` +
           `  board    http://${rawAddr}/#${p.id}\n` +
           `  mcp      http://${rawAddr}/mcp?agent=<name>&project=${p.id}`
@@ -209,7 +228,8 @@ async function serve(args: string[]): Promise<void> {
   }
 
   mkdirSync(path.dirname(path.resolve(dbPath)), { recursive: true });
-  db = KanbanDB.open(dbPath, st.user || currentUser());
+  db = TaskManagerDB.open(dbPath, st.user || currentUser());
+  if (projName === PRODUCT_NAME) db.migrateProductProject(projDir);
   const proj = db.addProject(projName, projDir);
   const baseURL = `http://${server.hostname}:${server.port}`;
   const pairingCode = secret();
@@ -221,7 +241,7 @@ async function serve(args: string[]): Promise<void> {
   });
 
   console.log(
-    `agent-kanban ${VERSION}\n` +
+    `${PRODUCT_NAME} ${VERSION}\n` +
       `  board    ${baseURL}/#${proj.id}\n` +
       `  project  ${proj.name} (${proj.id})\n` +
       `  mcp      ${baseURL}/mcp?agent=<name>&project=${proj.id}\n` +
@@ -242,14 +262,14 @@ async function serve(args: string[]): Promise<void> {
 
 async function syncSkillCmd(args: string[]): Promise<void> {
   if (args.length === 0 || args[0] !== "sync") {
-    throw new Error("usage: agent-kanban skill sync [--global] [--dir DIR]... [--url URL]");
+    throw new Error("usage: duxtea-agent-task-manager skill sync [--global] [--dir DIR]... [--url URL]");
   }
   const rest = args.slice(1);
   const globalFlag = hasFlag(rest, "global");
   let dirs = readMultiFlag(rest, "dir");
-  const srcUrl = readFlag(rest, "url") || DEFAULT_SKILL_URL;
+  const srcUrl = readFlag(rest, "url");
 
-  const { files, skipped } = await fetchAllSkills(srcUrl);
+  const { files, skipped } = srcUrl ? await fetchAllSkills(srcUrl) : bundledSkills();
   for (const err of skipped) {
     console.error(`warning: ${err.message}`);
   }

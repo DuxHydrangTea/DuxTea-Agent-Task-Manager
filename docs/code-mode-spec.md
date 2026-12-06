@@ -4,7 +4,7 @@
 
 ## 1. Mục tiêu
 
-Code Mode là giao diện chính để agent làm việc với DuxTea. Agent viết JavaScript để đọc, lọc, tổng hợp và phối hợp các thao tác Kanban trong một lượt. Runtime trả JSON có cấu trúc cho model. Các quy tắc của dự án như quyền agent, worktree, phiên bàn giao, lịch sử và SSE tiếp tục do DuxTea quản lý.
+Code Mode là giao diện chính để agent làm việc với DuxTea. Agent viết JavaScript để đọc, lọc, tổng hợp và phối hợp các thao tác quản lý công việc trong một lượt. Runtime trả JSON có cấu trúc cho model. Các quy tắc của dự án như quyền agent, worktree, phiên bàn giao, lịch sử và SSE tiếp tục do DuxTea quản lý.
 
 Hiện DuxTea dùng Bun và công bố các tool riêng lẻ qua `/mcp`. Thiết kế đề xuất dùng **một dịch vụ Code Mode** với API HTTP cục bộ và một adapter MCP nhỏ cho Codex cùng các client tương thích. Hai cách kết nối dùng chung chức năng, quyền và kết quả. Code Mode là cách agent làm việc với các chức năng của DuxTea. [Anthropic — Code execution with MCP](https://www.anthropic.com/research/code-execution-with-mcp) · [Cloudflare — Use MCP tools with Code Mode](https://developers.cloudflare.com/agents/tools/codemode/mcp/)
 
@@ -24,14 +24,14 @@ flowchart LR
     HTTP --> Host["Dịch vụ Code Mode"]
     MCP --> Host
     Host --> Runner["Runner JavaScript cô lập"]
-    Runner --> Broker["Bộ trung gian chức năng Kanban"]
+    Runner --> Broker["Bộ trung gian chức năng quản lý công việc"]
     Broker --> Store["ProjectStore và SQLite"]
     Host --> Review["Xem trước và duyệt trên UI"]
     Store --> Events["Lịch sử và SSE"]
 ```
 
 - **Host** xác thực project và agent, quản lý hạn mức, kết quả và bản xem trước.
-- **Runner** tạo môi trường JavaScript mới cho từng lượt. Guest nhận đối tượng `kanban` và dữ liệu JSON được cấp cho lượt đó.
+- **Runner** tạo môi trường JavaScript mới cho từng lượt. Guest nhận đối tượng `duxtea` và dữ liệu JSON được cấp cho lượt đó.
 - **Bộ trung gian** xác thực schema, quyền và phạm vi ở mỗi lời gọi. Hàm nghiệp vụ dùng chung với `ProjectStore` và các luật hiện có cho task con, phiên bàn giao và chuyển cột. Code Mode nhận DTO có kiểu, tách khỏi cách hiển thị văn bản của tool MCP.
 - **Adapter MCP** công bố `list_capabilities` và `run_code`. Client riêng dùng API HTTP. Khi agent cần thêm chức năng, nó tải schema theo tên hoặc theo trang.
 
@@ -43,17 +43,17 @@ Thử nghiệm QuickJS biên dịch ra WebAssembly trong tiến trình runner ri
 
 | Giai đoạn | Chức năng đề xuất | Điều kiện |
 | --- | --- | --- |
-| 1 · Đọc | `kanban.board.overview()`, `kanban.tasks.list()`, `kanban.tasks.get()`, `kanban.plans.get()`, `kanban.activity.list()` | Đọc đúng một project. Danh sách hỗ trợ lọc, sắp xếp và phân trang. Kết quả dùng DTO được phép. |
-| 2 · Soạn thay đổi | `kanban.draft.createTask()`, `patchTask()`, `updateChecklist()`, `addComment()`, `moveTask()` | Các hàm đề xuất thay đổi. Người điều phối duyệt cả gói. Tạo task trong gói áp dụng cho ticket có thể ghi trọn trong SQLite, như ticket chưa cần tạo nhánh. |
+| 1 · Đọc | `duxtea.board.overview()`, `duxtea.tasks.list()`, `duxtea.tasks.get()`, `duxtea.plans.get()`, `duxtea.activity.list()` | Đọc đúng một project. Danh sách hỗ trợ lọc, sắp xếp và phân trang. Kết quả dùng DTO được phép. |
+| 2 · Soạn thay đổi | `duxtea.draft.createTask()`, `patchTask()`, `updateChecklist()`, `addComment()`, `moveTask()` | Các hàm đề xuất thay đổi. Người điều phối duyệt cả gói. Tạo task trong gói áp dụng cho ticket có thể ghi trọn trong SQLite, như ticket chưa cần tạo nhánh. |
 | 3 · Vòng đời | Lệnh riêng cho `start`, `prepareHandoff`, `resume` và `finish` | Host thực thi workflow hiện hành với quyền và phiên bàn giao. Mỗi thao tác có kết quả riêng khi có bước Git hoặc worktree. |
 
-Các quyền xác nhận bàn giao, duyệt task, merge và **Sync nhánh gốc** nằm ở UI dành cho người điều phối. Danh mục Code Mode tập trung vào nghiệp vụ Kanban và các bước vòng đời đã được DuxTea kiểm soát.
+Các quyền xác nhận bàn giao, duyệt task, merge và **Sync nhánh gốc** nằm ở UI dành cho người điều phối. Danh mục Code Mode tập trung vào nghiệp vụ quản lý công việc và các bước vòng đời đã được DuxTea kiểm soát.
 
 ### Ví dụ đọc
 
 ```javascript
 async () => {
-  const result = await kanban.tasks.list({
+  const result = await duxtea.tasks.list({
     role: "pending_merge",
     sort: "updated_asc",
     limit: 5
@@ -98,7 +98,7 @@ Lượt chạy dùng trạng thái `queued`, `running`, `succeeded`, `failed`, `
 - Code Mode tắt mặc định và bật theo project. Người điều phối cấp credential có hạn cho agent, gắn với project và phạm vi chức năng. Client gửi qua header xác thực. Host lưu dấu kiểm chứng credential và xác minh lại quyền trên mỗi lời gọi.
 - Phát hành credential, duyệt và từ chối cần phiên điều phối đã xác thực với quyền trên project tương ứng. UI tạo phiên bằng mã ghép nối một lần qua ứng dụng cục bộ. Endpoint ghi dùng kiểm tra cùng origin và chống CSRF. Loopback giới hạn nơi gửi request, còn phiên xác thực xác định ai được thao tác.
 - Danh tính ghi vào lịch sử đến từ credential. Project trong URL phải khớp phạm vi cấp. Broker áp dụng quyền đọc của DuxTea trước khi trả dữ liệu, bao gồm việc lọc task chỉ dành cho người dùng và tài nguyên của project khác.
-- Giao diện guest chỉ gồm JavaScript và các hàm `kanban` được cấp. Kết nối ra ngoài guest chỉ qua broker JSON. Filesystem, tiến trình, mạng, biến môi trường và trình tải module tùy ý nằm ngoài danh mục chức năng.
+- Giao diện guest chỉ gồm JavaScript và các hàm `duxtea` được cấp. Kết nối ra ngoài guest chỉ qua broker JSON. Filesystem, tiến trình, mạng, biến môi trường và trình tải module tùy ý nằm ngoài danh mục chức năng.
 - Broker giới hạn schema và kích thước theo byte cho cả đầu vào lẫn đầu ra. Code, credential và nội dung thô của kết quả được giữ ngoài log hoạt động. Audit tối thiểu gồm digest mã, project, agent, chức năng, số lời gọi, thời lượng, lỗi và người duyệt khi có ghi. Mã phiên bàn giao và thông tin Git thuộc host.
 - Runner dừng tại deadline, khi bị hủy hoặc khi vi phạm giới hạn. Lời gọi broker đến muộn sau khi lượt kết thúc bị từ chối. Board và SSE vẫn phục vụ qua tiến trình chính khi runner lỗi.
 
@@ -114,7 +114,7 @@ Lượt chạy dùng trạng thái `queued`, `running`, `succeeded`, `failed`, `
 
 ## 6. Xem trước và áp dụng thay đổi
 
-1. Script draft đọc dữ liệu, dùng hàm `kanban.draft.*` để gom thao tác, rồi trả bản tóm tắt. Broker chuẩn hóa task ID, cột và trường thay đổi. Host ghi lại phiên bản hoặc dấu vân tay của dữ liệu liên quan.
+1. Script draft đọc dữ liệu, dùng hàm `duxtea.draft.*` để gom thao tác, rồi trả bản tóm tắt. Broker chuẩn hóa task ID, cột và trường thay đổi. Host ghi lại phiên bản hoặc dấu vân tay của dữ liệu liên quan.
 2. DuxTea lưu bản xem trước hợp lệ với project, agent, thứ tự thao tác, dữ liệu trước/sau, phiên bản và thời hạn. Lượt script lỗi, hủy hoặc vượt giới hạn kết thúc ở báo cáo lỗi.
 3. Người điều phối xem thay đổi theo task rồi duyệt hoặc từ chối. Lúc duyệt, host kiểm tra lại quyền, phiên bản, task con, cột, người phụ trách và trạng thái bàn giao.
 4. Host áp dụng cả gói trong một giao dịch SQLite. Sự kiện áp dụng và dấu chống ghi trùng nằm trong giao dịch đó. Một thay đổi lỗi khiến cả gói rollback.
@@ -126,7 +126,7 @@ Workflow tay như tạo worktree và nhận phiên bàn giao dùng lệnh vòng 
 
 - **Cài đặt → Code Mode** hiển thị công tắc, trạng thái runner, nút cấp hoặc thu hồi quyền agent, bản xem trước chờ duyệt và lịch sử lượt chạy.
 - **Hoạt động** hiển thị những lần áp dụng thay đổi, người duyệt và task liên quan. Lượt chỉ đọc dùng lịch sử Code Mode riêng.
-- Bật Code Mode trên một project thử nghiệm trước. Giữ tích hợp cũ trong giai đoạn so sánh kết quả và quyền. Sau khi qua nghiệm thu vòng đời, cho phép chọn Code Mode làm giao diện chính của project. Chuyển lại cấu hình cũ vẫn dùng cùng dữ liệu Kanban.
+- Bật Code Mode trên một project thử nghiệm trước. Giữ tích hợp cũ trong giai đoạn so sánh kết quả và quyền. Sau khi qua nghiệm thu vòng đời, cho phép chọn Code Mode làm giao diện chính của project. Chuyển lại cấu hình cũ vẫn dùng cùng dữ liệu công việc.
 
 ## 8. Ma trận kiểm thử
 

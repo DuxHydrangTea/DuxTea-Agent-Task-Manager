@@ -3,12 +3,12 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { KanbanDB } from "../src/store/db";
+import { TaskManagerDB } from "../src/store/db";
 
 describe("comments and anchors", () => {
   test("validates anchors, flattens replies, enforces UI-only resolve/delete, and re-links on import", () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "ak-comments-"));
-    const db = KanbanDB.open(path.join(dir, "k.db"), "me");
+    const db = TaskManagerDB.open(path.join(dir, "k.db"), "me");
     try {
       const p = db.addProject("C", "");
       const s = db.project(p.id);
@@ -127,7 +127,7 @@ describe("comments and anchors", () => {
     `);
     raw.close();
 
-    const db = KanbanDB.open(dbPath, "me");
+    const db = TaskManagerDB.open(dbPath, "me");
     try {
       const row = db.db
         .query(`SELECT who,quote,reply_to,resolved FROM comments WHERE text='old one'`)

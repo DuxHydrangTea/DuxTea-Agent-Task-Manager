@@ -4,10 +4,10 @@ import os from "node:os";
 import path from "node:path";
 
 const config = mkdtempSync(path.join(os.tmpdir(), "duxtea-code-mode-"));
-const binary = path.resolve("bin", process.platform === "win32" ? "agent-kanban.exe" : "agent-kanban");
+const binary = path.resolve("bin", process.platform === "win32" ? "duxtea-agent-task-manager.exe" : "duxtea-agent-task-manager");
 const child = Bun.spawn([binary, "serve", "--addr", "127.0.0.1:0"], {
   cwd: config,
-  env: { ...process.env, AGENT_KANBAN_CONFIG_PATH: config },
+  env: { ...process.env, DUXTEA_AGENT_TASK_MANAGER_CONFIG_PATH: config },
   stdout: "pipe",
   stderr: "ignore",
 });
@@ -40,7 +40,7 @@ try {
   await send(`${root}/settings`, { enabled: true }, operator);
   const { token } = await send(`${root}/credentials`, { agent: "probe", scopes: ["read"], ttlMinutes: 5 }, operator);
   const run = await send(`${root}/runs`, {
-    requestId: crypto.randomUUID(), mode: "read", sdkVersion: "1", code: "() => kanban.board.overview().project.id",
+    requestId: crypto.randomUUID(), mode: "read", sdkVersion: "1", code: "() => duxtea.board.overview().project.id",
   }, { authorization: `Bearer ${token}` });
   assert.equal(run.status, "succeeded", JSON.stringify(run.error));
   assert.equal(run.result, project);

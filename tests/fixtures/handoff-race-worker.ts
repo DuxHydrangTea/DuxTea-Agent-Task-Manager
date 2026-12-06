@@ -1,10 +1,10 @@
 import { existsSync, writeFileSync } from "node:fs";
 import { randomBytes, randomUUID } from "node:crypto";
-import { KanbanDB } from "../../src/store/db";
+import { TaskManagerDB } from "../../src/store/db";
 import { HandoffError } from "../../src/store/handoffs";
 
 const [filename, id, candidate, marker, gate, operation] = Bun.argv.slice(2);
-const db = KanbanDB.open(filename, "me");
+const db = TaskManagerDB.open(filename, "me");
 try {
   const handoffs = db.project("demo").handoffs;
   const expectedRevision = handoffs.get(id).revision;

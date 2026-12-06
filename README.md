@@ -1,8 +1,8 @@
 <p align="center"><img src="src/web/public/logo.svg" alt="" width="76" height="76"></p>
 
-<h1 align="center">DuxTea</h1>
+<h1 align="center">DuxTea-Agent-Task-Manager</h1>
 
-<p align="center">Bảng Kanban cục bộ cho nhóm phát triển và AI coding agent.</p>
+<p align="center">Bảng công việc cục bộ cho nhóm phát triển và AI coding agent.</p>
 
 <p align="center">
   <a href="#bắt-đầu">Bắt đầu</a> ·
@@ -26,7 +26,13 @@ bun run dev
 | Giao diện web (Vite) | [127.0.0.1:5173](http://127.0.0.1:5173) |
 | Backend và MCP | [127.0.0.1:7777](http://127.0.0.1:7777) |
 
-## Dùng bảng Kanban
+### Nâng cấp từ bản cũ
+
+Dừng bản đang chạy trước khi khởi động bản mới. Nếu thư mục cấu hình cũ vẫn chứa cơ sở dữ liệu, ứng dụng mở lại tệp đó và cập nhật định danh bảng của repo này trong SQLite. Các task, bình luận, kế hoạch, worktree đã tạo và quyền Code Mode được giữ lại. URL cũ của bảng vẫn mở được.
+
+Dùng `DUXTEA_AGENT_TASK_MANAGER_CONFIG_PATH` để chọn thư mục cấu hình và `DUXTEA_AGENT_TASK_MANAGER_DB` để chọn tệp SQLite. Đối với cài đặt mới, tệp mặc định là `duxtea-agent-task-manager.db`. Không di chuyển checkout khi còn worktree đang hoạt động.
+
+## Dùng bảng công việc
 
 | Nhu cầu | Cách thực hiện |
 | --- | --- |
@@ -52,20 +58,20 @@ Repo đã có cấu hình trong [`.codex/config.toml`](.codex/config.toml). Mở
 
 ```toml
 [mcp_servers.board]
-url = "http://127.0.0.1:7777/mcp?agent=codex&project=agent-kanban-bun"
+url = "http://127.0.0.1:7777/mcp?agent=codex&project=duxtea-agent-task-manager"
 ```
 
 Chạy `codex mcp get board` từ workspace để kiểm tra cấu hình. Mở chat mới sau khi thay đổi cấu hình MCP.
 
 ### Antigravity
 
-Workspace plugin đọc cấu hình từ [`mcp_config.json`](.agents/plugins/agent-kanban/mcp_config.json).
+Workspace plugin đọc cấu hình từ [`mcp_config.json`](.agents/plugins/duxtea-agent-task-manager/mcp_config.json).
 
 ```json
 {
   "mcpServers": {
     "board": {
-      "serverUrl": "http://127.0.0.1:7777/mcp?agent=gemini&project=agent-kanban-bun"
+      "serverUrl": "http://127.0.0.1:7777/mcp?agent=gemini&project=duxtea-agent-task-manager"
     }
   }
 }
@@ -74,7 +80,7 @@ Workspace plugin đọc cấu hình từ [`mcp_config.json`](.agents/plugins/age
 Nếu dùng Antigravity CLI, kiểm tra plugin từ thư mục repo.
 
 ```bash
-agy plugin validate .agents/plugins/agent-kanban
+agy plugin validate .agents/plugins/duxtea-agent-task-manager
 ```
 
 ### Luồng làm việc của agent
@@ -93,4 +99,6 @@ agy plugin validate .agents/plugins/agent-kanban
 | `bun run typecheck` | Kiểm tra kiểu TypeScript. |
 | `bun test` | Chạy bộ kiểm thử. |
 | `bun run build:web` | Build giao diện vào `dist/`. |
-| `bun run build:bin` | Tạo file thực thi có giao diện nhúng tại `bin/agent-kanban` (`bin/agent-kanban.exe` trên Windows). |
+| `bun run build:bin` | Tạo file thực thi có giao diện nhúng tại `bin/duxtea-agent-task-manager` (`bin/duxtea-agent-task-manager.exe` trên Windows). |
+
+`bun src/cli/main.ts skill sync` cài hướng dẫn công việc và lập kế hoạch đi kèm dự án. Dùng `--url` để chọn một nguồn khác.

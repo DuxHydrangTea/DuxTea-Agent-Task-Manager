@@ -5,6 +5,7 @@ tmp/
 *.db
 *.db-*
 .env
+.duxtea-agent-task-manager/
 .agent-kanban/
 
 # Local Graphify index state

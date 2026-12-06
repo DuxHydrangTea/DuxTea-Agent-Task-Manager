@@ -56,12 +56,12 @@ export function mountCodeMode(parent: Hono, service: CodeMode) {
     return c.json(service.pair(input.code));
   });
   app.get(`${root}/settings`, (c) => {
-    const pid = c.req.param("pid");
+    const pid = service.kdb.resolveProjectId(c.req.param("pid"));
     service.authorizeOperator(c.req.raw, pid);
     return c.json({ ...service.settings(pid), credentials: service.credentials(pid) });
   });
   app.post(`${root}/settings`, async (c) => {
-    const pid = c.req.param("pid");
+    const pid = service.kdb.resolveProjectId(c.req.param("pid"));
     origin(c);
     service.authorizeOperator(c.req.raw, pid);
     const input = parse(settingsSchema, await body(c));
@@ -69,36 +69,36 @@ export function mountCodeMode(parent: Hono, service: CodeMode) {
   });
   app.post(`${root}/runner-check`, async (c) => {
     origin(c);
-    service.authorizeOperator(c.req.raw, c.req.param("pid"));
+    service.authorizeOperator(c.req.raw, service.kdb.resolveProjectId(c.req.param("pid")));
     return c.json(await service.checkRunner());
   });
   app.post(`${root}/sync-files`, (c) => {
     origin(c);
-    const pid = c.req.param("pid");
+    const pid = service.kdb.resolveProjectId(c.req.param("pid"));
     service.authorizeOperator(c.req.raw, pid);
     return c.json({ ok: service.kdb.reconcile(pid) });
   });
   app.post(`${root}/credentials`, async (c) => {
-    const pid = c.req.param("pid");
+    const pid = service.kdb.resolveProjectId(c.req.param("pid"));
     origin(c);
     service.authorizeOperator(c.req.raw, pid);
     const input = parse(credentialSchema, await body(c));
     return c.json(service.issue(pid, input.agent, input.scopes, input.ttlMinutes), 201);
   });
   app.post(`${root}/credentials/:id/revoke`, (c) => {
-    const pid = c.req.param("pid");
+    const pid = service.kdb.resolveProjectId(c.req.param("pid"));
     origin(c);
     service.authorizeOperator(c.req.raw, pid);
     service.revoke(pid, c.req.param("id"));
     return c.json({ ok: true });
   });
   app.get(`${root}/proposals`, (c) => {
-    const pid = c.req.param("pid");
+    const pid = service.kdb.resolveProjectId(c.req.param("pid"));
     service.authorizeOperator(c.req.raw, pid);
     return c.json({ proposals: service.drafts.list(pid), runs: service.recentRuns(pid) });
   });
   app.post(`${root}/proposals/:id/decision`, async (c) => {
-    const pid = c.req.param("pid");
+    const pid = service.kdb.resolveProjectId(c.req.param("pid"));
     origin(c);
     const operator = service.authorizeOperator(c.req.raw, pid);
     const decision = parse(z.object({
@@ -108,16 +108,16 @@ export function mountCodeMode(parent: Hono, service: CodeMode) {
       (credentialId) => service.check(credentialId, pid, "draft")));
   });
   app.get(`${root}/capabilities`, (c) => {
-    const credential = service.authorize(c.req.raw, c.req.param("pid"));
+    const credential = service.authorize(c.req.raw, service.kdb.resolveProjectId(c.req.param("pid")));
     const query = parse(catalogSchema, c.req.query());
     return c.json(service.catalog(credential, query.name, query.offset, query.limit));
   });
   app.post(`${root}/runs`, async (c) => {
-    const credential = service.authorize(c.req.raw, c.req.param("pid"));
+    const credential = service.authorize(c.req.raw, service.kdb.resolveProjectId(c.req.param("pid")));
     return c.json(await service.run(credential, await body(c)));
   });
   app.get(`${root}/runs/:id`, (c) => {
-    const pid = c.req.param("pid");
+    const pid = service.kdb.resolveProjectId(c.req.param("pid"));
     let agent: string | undefined;
     try { agent = service.authorize(c.req.raw, pid).agent; }
     catch (error) {
@@ -127,11 +127,11 @@ export function mountCodeMode(parent: Hono, service: CodeMode) {
     return c.json(service.get(c.req.param("id"), pid, agent));
   });
   app.post(`${root}/runs/:id/cancel`, (c) => {
-    const credential = service.authorize(c.req.raw, c.req.param("pid"));
+    const credential = service.authorize(c.req.raw, service.kdb.resolveProjectId(c.req.param("pid")));
     return c.json(service.cancel(c.req.param("id"), credential));
   });
   app.post(`${root}/lifecycle`, async (c) => {
-    const credential = service.authorize(c.req.raw, c.req.param("pid"));
+    const credential = service.authorize(c.req.raw, service.kdb.resolveProjectId(c.req.param("pid")));
     const input = await body(c);
     return c.json(service.lifecycle.run(service.check(credential.id, credential.pid, "lifecycle"), input));
   });
@@ -149,11 +149,11 @@ export function mountCodeMode(parent: Hono, service: CodeMode) {
         }
       };
       server.registerTool("list_capabilities", {
-        description: "List project Kanban SDK capabilities and JSON schemas.",
+        description: "List project DuxTea SDK capabilities and JSON schemas.",
         inputSchema: catalogSchema,
       }, (query) => tool(() => service.catalog(credential, query.name, query.offset, query.limit))());
       server.registerTool("run_code", {
-        description: "Run a JavaScript function with the scoped Kanban SDK. Use a UUID requestId and sdkVersion 1.",
+        description: "Run a JavaScript function with the scoped DuxTea SDK. Use a UUID requestId and sdkVersion 1.",
         inputSchema: runSchema,
       }, (input) => tool(() => service.run(credential, input))());
       if (credential.scopes.includes("lifecycle")) {

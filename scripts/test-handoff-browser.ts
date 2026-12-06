@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { chromium, type Browser } from "playwright-core";
 import { createApp } from "../src/server/app";
-import { KanbanDB } from "../src/store/db";
+import { TaskManagerDB } from "../src/store/db";
 
 const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
   (process.platform === "win32" ? [
@@ -27,7 +27,7 @@ const remote = path.join(repo, ".git", "sync-fixture.git");
 git("init", "--bare", "-b", "main", remote);
 git("remote", "add", "origin", remote);
 git("push", "-u", "origin", "main");
-const db = KanbanDB.open(":memory:", "tester");
+const db = TaskManagerDB.open(":memory:", "tester");
 db.addProject("Demo", repo);
 const store = db.project("demo");
 store.joinAgent("alpha");

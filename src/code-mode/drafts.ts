@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { colRole, finishedSet, startColumn } from "../shared/constants";
 import type { Task } from "../shared/types";
-import type { KanbanDB } from "../store/db";
+import type { TaskManagerDB } from "../store/db";
 import type { ProjectStore } from "../store/store";
 import { CodeModeError, digest, parse, randomUUID } from "./common";
 import { encode } from "./protocol";
@@ -84,7 +84,7 @@ type ProposalRow = {
 };
 
 export class Drafts {
-  constructor(private readonly kdb: KanbanDB) {
+  constructor(private readonly kdb: TaskManagerDB) {
     kdb.db.exec(`CREATE TABLE IF NOT EXISTS code_mode_proposals (
       id TEXT PRIMARY KEY, pid TEXT NOT NULL, agent TEXT NOT NULL, credential TEXT NOT NULL, run TEXT NOT NULL,
       state TEXT NOT NULL, operations TEXT NOT NULL, expires INTEGER NOT NULL, decision TEXT,

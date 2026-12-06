@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
 import { createApp } from "../src/server/app";
-import { KanbanDB } from "../src/store/db";
+import { TaskManagerDB } from "../src/store/db";
 import { randomUUID, secret } from "../src/code-mode/common";
 import { CodeMode } from "../src/code-mode/service";
 
 test("Code Mode lifecycle uses operator confirmation and the existing handoff lease", async () => {
-  const db = KanbanDB.open(":memory:", "operator");
+  const db = TaskManagerDB.open(":memory:", "operator");
   try {
     const project = db.addProject("Lifecycle", "");
     const store = db.project(project.id);

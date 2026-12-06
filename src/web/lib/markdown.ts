@@ -3,23 +3,50 @@ import hljs from "highlight.js";
 import { marked } from "marked";
 import { createSignal } from "solid-js";
 
-const [diagramHtml, setDiagramHtml] = createSignal<string | null>(null);
-
-export function openDiagramModal(html: string) {
-  setDiagramHtml(html);
-}
+export type DiagramPreview = { html: string; source?: string };
+const [activeDiagram, setActiveDiagram] = createSignal<DiagramPreview | null>(null);
+export { activeDiagram };
 
 export function closeDiagramModal() {
-  setDiagramHtml(null);
+  setActiveDiagram(null);
 }
 
-export { diagramHtml };
-
 let mermaidSeq = 0;
+let mermaidQueue = Promise.resolve();
 
-function readCssVar(name: string, fallback: string): string {
-  const val = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  return val || fallback;
+export function renderMermaid(source: string, theme: "light" | "dark"): Promise<string> {
+  const rendering = mermaidQueue.then(async () => {
+    const { default: mermaid } = await import("mermaid");
+    const probe = document.createElement("span");
+    probe.hidden = true;
+    probe.style.colorScheme = theme;
+    document.body.append(probe);
+    const color = (name: string) => {
+      probe.style.color = "var(" + name + ")";
+      return getComputedStyle(probe).color;
+    };
+    try {
+      mermaid.initialize({
+        startOnLoad: false,
+        theme: "base",
+        securityLevel: "strict",
+        themeVariables: {
+          darkMode: theme === "dark",
+          background: color("--col"),
+          primaryColor: color("--card"),
+          primaryTextColor: color("--text"),
+          primaryBorderColor: color("--border"),
+          lineColor: color("--muted"),
+        },
+      });
+    } finally {
+      probe.remove();
+    }
+    return (await mermaid.render("ak-mmd-" + ++mermaidSeq, source)).svg;
+  });
+  // Mermaid configuration is shared across renders.
+  mermaidQueue = rendering.then(() => {}, () => {});
+  return rendering;
 }
 
 /**
@@ -90,7 +117,7 @@ export function renderMarkdownHtml(source: string): string {
   });
 }
 
-function attachExpandButton(box: HTMLElement) {
+function attachExpandButton(box: HTMLElement, source?: string) {
   if (box.querySelector(".dg-expand")) return;
   const btn = document.createElement("button");
   btn.type = "button";
@@ -101,7 +128,7 @@ function attachExpandButton(box: HTMLElement) {
   const open = () => {
     const clone = box.cloneNode(true) as HTMLElement;
     clone.querySelector(".dg-expand")?.remove();
-    openDiagramModal(clone.innerHTML);
+    setActiveDiagram({ html: clone.innerHTML, source });
   };
   btn.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -118,50 +145,29 @@ function attachExpandButton(box: HTMLElement) {
  * Hydrates a rendered Markdown container: renders Mermaid diagrams (lazy-loaded),
  * wraps standalone SVGs for zoom, and highlights remaining code blocks.
  */
-export async function hydrateMarkdown(root: HTMLElement): Promise<void> {
+export function hydrateMarkdown(root: HTMLElement, theme: "light" | "dark"): void {
   // 1. Convert mermaid code blocks into .mermaid divs
   const mermaidBlocks = [...root.querySelectorAll("pre > code.language-mermaid")];
-  if (mermaidBlocks.length > 0) {
-    const mermaidMod = await import("mermaid");
-    const mermaid = mermaidMod.default;
-    const isDark =
-      document.documentElement.dataset.theme === "dark" ||
-      (!document.documentElement.dataset.theme &&
-        window.matchMedia("(prefers-color-scheme: dark)").matches);
-
-    mermaid.initialize({
-      startOnLoad: false,
-      theme: "base",
-      securityLevel: "strict",
-      themeVariables: {
-        darkMode: isDark,
-        background: readCssVar("--col", isDark ? "#171716" : "#edeae4"),
-        primaryColor: readCssVar("--card", isDark ? "#1d1c1b" : "#fefdfa"),
-        primaryTextColor: readCssVar("--text", isDark ? "#e1dfda" : "#1c1a18"),
-        primaryBorderColor: readCssVar("--border", isDark ? "#2c2a28" : "#e3ded6"),
-        lineColor: readCssVar("--muted", isDark ? "#88847f" : "#6e6961"),
-      },
-    });
-
-    for (const codeEl of mermaidBlocks) {
-      const pre = codeEl.parentElement;
-      if (!pre) continue;
-      const def = codeEl.textContent ?? "";
-      const box = document.createElement("div");
-      box.className = "mermaid";
-      pre.replaceWith(box);
-      try {
-        const id = `ak-mmd-${++mermaidSeq}`;
-        const { svg } = await mermaid.render(id, def);
+  for (const codeEl of mermaidBlocks) {
+    const pre = codeEl.parentElement;
+    if (!pre) continue;
+    const source = codeEl.textContent ?? "";
+    const box = document.createElement("div");
+    box.className = "mermaid";
+    pre.replaceWith(box);
+    void renderMermaid(source, theme).then(
+      (svg) => {
+        if (!box.isConnected) return;
         box.innerHTML = svg;
-        attachExpandButton(box);
-      } catch (err) {
+        attachExpandButton(box, source);
+      },
+      (error: Error) => {
+        if (!box.isConnected) return;
         box.classList.add("mermaid-err");
-        box.textContent = `Lỗi sơ đồ Mermaid: ${(err as Error).message}\n\n${def}`;
-      }
-    }
+        box.textContent = "Lỗi sơ đồ Mermaid: " + error.message + "\n\n" + source;
+      },
+    );
   }
-
   // 2. Wrap standalone inline SVGs
   for (const svg of [...root.querySelectorAll(":scope > svg, :scope > p > svg")]) {
     if (svg.closest(".mermaid, .svgview")) continue;

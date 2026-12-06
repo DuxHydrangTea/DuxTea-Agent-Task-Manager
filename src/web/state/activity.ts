@@ -1,4 +1,5 @@
 import { createStore } from "solid-js/store";
+import { LEGACY_PROJECT_ID, PRODUCT_SLUG } from "../../shared/brand";
 
 const keyPrefix = "duxtea:activity-read:";
 const checkpoints = new Map<string, number>();
@@ -18,7 +19,13 @@ export function activityCheckpoint(project: string): number | undefined {
   const cached = checkpoints.get(project);
   if (cached !== undefined) return cached;
   try {
-    const saved = parseCheckpoint(localStorage.getItem(keyPrefix + project));
+    const key = keyPrefix + project;
+    const previousKey = keyPrefix + LEGACY_PROJECT_ID;
+    let saved = parseCheckpoint(localStorage.getItem(key));
+    if (saved === undefined && project === PRODUCT_SLUG) {
+      saved = parseCheckpoint(localStorage.getItem(previousKey));
+      if (saved !== undefined) localStorage.setItem(key, String(saved));
+    }
     if (saved !== undefined) checkpoints.set(project, saved);
     return saved;
   } catch {

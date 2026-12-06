@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { chromium, type Browser } from "playwright-core";
 import { createApp } from "../src/server/app";
-import { KanbanDB } from "../src/store/db";
+import { TaskManagerDB } from "../src/store/db";
 
 const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
   (process.platform === "win32" ? [
@@ -11,7 +11,7 @@ const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
     "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
   ].find(existsSync) : undefined);
 
-const db = KanbanDB.open(":memory:", "tester");
+const db = TaskManagerDB.open(":memory:", "tester");
 db.addProject("Demo");
 db.addProject("Other");
 const demo = db.project("demo");

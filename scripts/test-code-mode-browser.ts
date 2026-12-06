@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { chromium, type Browser } from "playwright-core";
 import { createApp } from "../src/server/app";
-import { KanbanDB } from "../src/store/db";
+import { TaskManagerDB } from "../src/store/db";
 
 const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ??
   (process.platform === "win32" ? [
     "C:/Program Files/Google/Chrome/Application/chrome.exe",
     "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
   ].find(existsSync) : undefined);
-const db = KanbanDB.open(":memory:", "operator");
+const db = TaskManagerDB.open(":memory:", "operator");
 const demo = db.addProject("Demo");
 const control = db.addProject("Control");
 const store = db.project(demo.id);
@@ -45,7 +45,7 @@ try {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
     body: JSON.stringify({ requestId: crypto.randomUUID(), mode: "draft", sdkVersion: "1",
-      code: `() => kanban.draft.patchTask({ id: "${task.id}", title: "Approved through Code Mode" })` }),
+      code: `() => duxtea.draft.patchTask({ id: "${task.id}", title: "Approved through Code Mode" })` }),
   });
   assert.equal(response.status, 200);
   const run = await response.json() as { status: string; proposalId?: string };

@@ -2,13 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { KanbanDB } from "../src/store/db";
+import { TaskManagerDB } from "../src/store/db";
 import { parsePlan } from "../src/store/planfile";
 
 describe("implementation plans", () => {
   test("manages plan versions, approval guardrails, HTML plans, and removal", () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "ak-plans-"));
-    const db = KanbanDB.open(path.join(dir, "k.db"), "me");
+    const db = TaskManagerDB.open(path.join(dir, "k.db"), "me");
     try {
       const p = db.addProject("Plans", "");
       const s = db.project(p.id);
@@ -93,7 +93,7 @@ describe("implementation plans", () => {
 
   test("rejects stale UI edits and preserves version numbering on delete", () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "ak-plans-stale-"));
-    const db = KanbanDB.open(path.join(dir, "k.db"), "me");
+    const db = TaskManagerDB.open(path.join(dir, "k.db"), "me");
     try {
       const p = db.addProject("V", "");
       const s = db.project(p.id);

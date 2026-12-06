@@ -13,7 +13,7 @@ import {
   startColumn,
 } from "../src/shared/constants";
 import type { Column } from "../src/shared/types";
-import { KanbanDB } from "../src/store/db";
+import { TaskManagerDB } from "../src/store/db";
 
 describe("column roles", () => {
   test("migrates pre-role columns idempotently", () => {
@@ -35,7 +35,7 @@ describe("column roles", () => {
 
     try {
       for (let run = 0; run < 2; run++) {
-        const db = KanbanDB.open(dbPath, "me");
+        const db = TaskManagerDB.open(dbPath, "me");
         try {
           const appMeta = db.project("app").meta();
           expect(appMeta.columns.map((c) => `${c.id}:${c.role}`).join(",")).toBe(
@@ -60,7 +60,7 @@ describe("column roles", () => {
 
   test("validates roles, counts open vs finished, and preserves roles on reorder/import", () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "ak-roles-"));
-    const db = KanbanDB.open(path.join(dir, "k.db"), "me");
+    const db = TaskManagerDB.open(path.join(dir, "k.db"), "me");
     try {
       const p = db.addProject("Roles", "");
       const s = db.project(p.id);

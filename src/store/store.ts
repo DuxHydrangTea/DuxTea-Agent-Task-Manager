@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import type { Database } from "bun:sqlite";
+import { LEGACY_DATA_DIR, PROJECT_DATA_DIR } from "../shared/brand";
 import {
   DATE_RE,
   NAME_RE,
@@ -50,7 +51,7 @@ import type {
   TaskPatch,
   TaskWorktreeStatus,
 } from "../shared/types";
-import type { KanbanDB } from "./db";
+import type { TaskManagerDB } from "./db";
 import { setPlanOnStore } from "./plans";
 import { HandoffError, isHandoffOpen, TaskHandoffs } from "./handoffs";
 
@@ -396,12 +397,12 @@ export function cleanAnchor(a: Anchor): Anchor {
 }
 
 export class ProjectStore {
-  readonly kdb: KanbanDB;
+  readonly kdb: TaskManagerDB;
   readonly pid: string;
   readonly handoffs: TaskHandoffs;
   private mcpLeases?: ReadonlyMap<string, HandoffLease>;
 
-  constructor(kdb: KanbanDB, pid: string) {
+  constructor(kdb: TaskManagerDB, pid: string) {
     this.kdb = kdb;
     this.pid = pid;
     this.handoffs = new TaskHandoffs(this);
@@ -1745,7 +1746,7 @@ export class ProjectStore {
   }
 
   /**
-   * Ensures an isolated Git worktree exists for `t` under `.agent-kanban/worktrees/<id>`.
+   * Ensures an isolated Git worktree exists for `t` under `.duxtea-agent-task-manager/worktrees/<id>`.
    * Handles stale worktree pruning, `.git/info/exclude`, duplicate-branch protection,
    * auto-committing dirty parent/previous subtask worktrees, and linking `node_modules`.
    */
@@ -1759,20 +1760,22 @@ export class ProjectStore {
     this.validateBranchName(branch);
 
     this.git(dir, ["worktree", "prune"]);
-    this.ensureGitInfoExclude(dir, ".agent-kanban/worktrees/");
+    this.ensureGitInfoExclude(dir, `${PROJECT_DATA_DIR}/worktrees/`);
 
     const baseBranch = this.resolveParentBranch({ ...t, branch });
-    const expectedPath = path.join(dir, ".agent-kanban", "worktrees", t.id);
+    const expectedPath = path.join(dir, PROJECT_DATA_DIR, "worktrees", t.id);
+    const previousPath = path.join(dir, LEGACY_DATA_DIR, "worktrees", t.id);
     const worktrees = this.listWorktrees(dir);
     const conflict = worktrees.find((w) => w.branch === branch);
     if (conflict) {
-      if (this.pathsEqual(conflict.path, expectedPath) && existsSync(expectedPath)) {
-        if (t.worktree !== expectedPath || t.branch !== branch) {
+      const worktree = [expectedPath, previousPath].find((p) => this.pathsEqual(conflict.path, p));
+      if (worktree && existsSync(worktree)) {
+        if (t.worktree !== worktree || t.branch !== branch) {
           this.db
             .query(`UPDATE tasks SET branch=?, worktree=?, updated=? WHERE project=? AND id=?`)
-            .run(branch, expectedPath, Date.now(), this.pid, t.id);
+            .run(branch, worktree, Date.now(), this.pid, t.id);
         }
-        return { worktree: expectedPath, branch, baseBranch, created: false };
+        return { worktree, branch, baseBranch, created: false };
       }
       if (this.pathsEqual(conflict.path, dir)) {
         throw new Error(

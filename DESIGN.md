@@ -1,7 +1,7 @@
 # DESIGN.md — Neo-Brutalist Studio Workbench
 
 ## Visual Direction
-`agent-kanban-bun` adopts a **Neo-Brutalist Studio Workbench** identity tailored to an Operate-mode human + AI agent task board:
+`DuxTea-Agent-Task-Manager` adopts a **Neo-Brutalist Studio Workbench** identity tailored to an Operate-mode human + AI agent task board:
 - **Light theme ("Drafting Paper & Ink")**: warm drafting paper (`#F4EFE6`), crisp cream surfaces (`#FFFDF8`), tactile off-cream columns (`#EDE6D8`), deep carbon ink (`#121212`), and high-energy Signal Vermilion (`#FF4D00`) accent.
 - **Dark theme ("Carbon Printshop & Bone Ink")**: matte charcoal (`#111110`), elevated ink panels (`#181816`), bone-cream structural borders (`#ECE6D8`) paired with solid obsidian offset shadows (`#000000`), and luminous Signal Vermilion (`#FF6A2B`).
 

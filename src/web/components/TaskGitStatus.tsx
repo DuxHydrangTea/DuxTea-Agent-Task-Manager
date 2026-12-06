@@ -53,7 +53,7 @@ export function TaskGitStatusView(props: { task: Task; compact?: boolean }) {
   return (
     <div class={props.compact ? "task-git-card" : "task-git-details"} onClick={(e) => e.stopPropagation()}>
       <Show when={props.task.merged}>
-        <span title="Cờ lưu trên bảng Kanban">Đã đánh dấu merge</span>
+        <span title="Cờ lưu trên bảng công việc">Đã đánh dấu merge</span>
       </Show>
       <div>
         <button class="btn" type="button" disabled={check()?.loading} onClick={() => void refresh()}>

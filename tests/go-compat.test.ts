@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { ROLE_DONE } from "../src/shared/constants";
-import { KanbanDB } from "../src/store/db";
+import { TaskManagerDB } from "../src/store/db";
 
 const tempDirs: string[] = [];
 
@@ -25,7 +25,7 @@ describe("Go SQLite database compatibility", () => {
     const dir = makeTempDir();
     const dbPath = path.join(dir, "legacy-go.db");
 
-    // Create a legacy pre-migration Go kanban.db (no columns.role, no tasks.parent/plan*, no comments anchor cols)
+    // Create a legacy pre-migration Go tasks.db (no columns.role, no tasks.parent/plan*, no comments anchor cols)
     const raw = new Database(dbPath, { create: true });
     try {
       raw.exec(`
@@ -105,8 +105,8 @@ describe("Go SQLite database compatibility", () => {
       raw.close();
     }
 
-    // Open with Bun KanbanDB -> runs all migrations cleanly
-    const db = KanbanDB.open(dbPath, "alice");
+    // Open with Bun TaskManagerDB -> runs all migrations cleanly
+    const db = TaskManagerDB.open(dbPath, "alice");
     try {
       const projs = db.projects();
       expect(projs.map((p) => p.id)).toEqual(["demo"]);

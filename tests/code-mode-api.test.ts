@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { createApp } from "../src/server/app";
-import { KanbanDB } from "../src/store/db";
+import { TaskManagerDB } from "../src/store/db";
 import { CodeMode } from "../src/code-mode/service";
 
 test("Code Mode pairs once, scopes reads by credential, and replays only identical requests", async () => {
-  const db = KanbanDB.open(":memory:", "operator");
+  const db = TaskManagerDB.open(":memory:", "operator");
   try {
     const project = db.addProject("Alpha", "");
     const other = db.addProject("Beta", "");
@@ -32,8 +32,8 @@ test("Code Mode pairs once, scopes reads by credential, and replays only identic
     const { token, id } = await issued.json();
     expect((await request(`/api/p/${other.id}/code-mode/capabilities`, undefined, token)).status).toBe(403);
     const catalog = await request(`${route}/capabilities?name=tasks&limit=1`, undefined, token);
-    expect(await catalog.json()).toMatchObject({ sdkVersion: "1", items: [{ name: "kanban.tasks.list" }], nextOffset: 1 });
-    const payload = { requestId: randomUUID(), sdkVersion: "1", mode: "read", code: "() => kanban.tasks.list()" };
+    expect(await catalog.json()).toMatchObject({ sdkVersion: "1", items: [{ name: "duxtea.tasks.list" }], nextOffset: 1 });
+    const payload = { requestId: randomUUID(), sdkVersion: "1", mode: "read", code: "() => duxtea.tasks.list()" };
     const first = await request(`${route}/runs`, payload, token);
     expect(first.status).toBe(200);
     const run = await first.json();
@@ -56,7 +56,7 @@ test("Code Mode pairs once, scopes reads by credential, and replays only identic
 });
 
 test("Code Mode releases its active slot after cancellation and invalidates credentials across project deletion", async () => {
-  const db = KanbanDB.open(":memory:", "operator");
+  const db = TaskManagerDB.open(":memory:", "operator");
   try {
     const project = db.addProject("Run recovery");
     db.addProject("Keep");
@@ -96,7 +96,7 @@ test("Code Mode releases its active slot after cancellation and invalidates cred
 });
 
 test("Code Mode cancels a queued run and starts the next one when a slot opens", async () => {
-  const db = KanbanDB.open(":memory:", "operator");
+  const db = TaskManagerDB.open(":memory:", "operator");
   try {
     const project = db.addProject("Queue");
     const service = new CodeMode(db);

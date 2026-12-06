@@ -2,7 +2,7 @@ import { lstatSync, statSync } from "node:fs";
 import path from "node:path";
 import { PLAN_APPROVED, PLAN_STATUSES, PLAN_STORAGE_FILES } from "../shared/constants";
 import type { PlanInput, Task } from "../shared/types";
-import type { KanbanDB } from "./db";
+import type { TaskManagerDB } from "./db";
 import {
   MAX_PLAN,
   newPlanPath,
@@ -15,7 +15,7 @@ import { getSettings, getTask, getTasks, isHTMLPlan } from "./store";
 
 const planModCache = new Map<string, string>();
 
-function projectDir(db: KanbanDB, pid: string): string {
+function projectDir(db: TaskManagerDB, pid: string): string {
   const row = db.db
     .query(`SELECT dir FROM projects WHERE id=?`)
     .get(pid) as { dir: string } | null;
@@ -23,7 +23,7 @@ function projectDir(db: KanbanDB, pid: string): string {
 }
 
 export function setPlanOnStore(
-  kdb: KanbanDB,
+  kdb: TaskManagerDB,
   pid: string,
   who: string,
   via: string,
@@ -251,7 +251,7 @@ export function setPlanOnStore(
   });
 }
 
-export function refreshPlansForProject(kdb: KanbanDB, pid: string): void {
+export function refreshPlansForProject(kdb: TaskManagerDB, pid: string): void {
   const dir = projectDir(kdb, pid);
   if (!dir) return;
   let st;
@@ -292,7 +292,7 @@ export function refreshPlansForProject(kdb: KanbanDB, pid: string): void {
   }
 }
 
-export function linkPlanFilesForProject(kdb: KanbanDB, pid: string): boolean {
+export function linkPlanFilesForProject(kdb: TaskManagerDB, pid: string): boolean {
   const dir = projectDir(kdb, pid);
   if (!dir) return true;
   let st;

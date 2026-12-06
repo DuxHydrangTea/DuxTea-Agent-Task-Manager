@@ -2,6 +2,8 @@ import { createSignal } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { openPrompt } from "../components/DialogModal";
 import { activityCheckpoint, applyActivitySnapshot } from "./activity";
+import { readPreference } from "./storage";
+import { LEGACY_PROJECT_ID, PRODUCT_SLUG } from "../../shared/brand";
 import { ROLE_CLOSED, doneColumn } from "../../shared/constants";
 import type { Board, Member, ProjectSummary, Task } from "../../shared/types";
 import {
@@ -52,7 +54,7 @@ const EMPTY_BOARD: Board = {
 const ls = {
   get(key: string): string | null {
     try {
-      return localStorage.getItem(key);
+      return readPreference(key);
     } catch {
       return null;
     }
@@ -71,7 +73,7 @@ const [boardState, setBoardState] = createStore<Board>(structuredClone(EMPTY_BOA
 const [projects, setProjects] = createSignal<ProjectSummary[]>([]);
 const [projId, setProjId] = createSignal<string>("");
 const [openTaskId, setOpenTaskId] = createSignal<string | null>(null);
-const [projOpen, setProjOpen] = createSignal<boolean>(ls.get("kanban:projects") === "1");
+const [projOpen, setProjOpen] = createSignal<boolean>(ls.get("duxtea:projects") === "1");
 const [viewMode, setViewMode] = createSignal<"board" | "plans">("board");
 const [selectedPlanId, setSelectedPlanId] = createSignal<string | null>(null);
 const [online, setOnline] = createSignal<boolean | null>(null);
@@ -247,7 +249,7 @@ export async function switchProject(pid: string, fromRoute = false) {
   if (!pid || !projects().some((p) => p.id === pid)) return;
   if (openTaskId()) closeTask();
   setProjId(pid);
-  ls.set("kanban:project", pid);
+  ls.set("duxtea:project", pid);
   setFilterText("");
   await loadBoard();
   if (!fromRoute) setHash(pid);
@@ -255,7 +257,7 @@ export async function switchProject(pid: string, fromRoute = false) {
 
 export function toggleProjects(on = !projOpen()) {
   setProjOpen(on);
-  ls.set("kanban:projects", on ? "1" : null);
+  ls.set("duxtea:projects", on ? "1" : null);
 }
 
 export async function addProject(name: string, dir = "") {
@@ -334,7 +336,11 @@ export function closeTask() {
 }
 
 export function routeFromHash() {
-  const [hp, second, third] = readHash().split("/");
+  const [rawProject, second, third] = readHash().split("/");
+  const hp = currentProjectId(rawProject);
+  if (hp !== rawProject) {
+    history.replaceState(null, "", `#${[hp, second, third].filter(Boolean).map(encodeURIComponent).join("/")}`);
+  }
   if (hp && hp !== projId() && projects().some((p) => p.id === hp)) {
     void switchProject(hp, true).then(() => {
       if (second === "plans") {
@@ -366,7 +372,7 @@ export async function bootApp() {
     await loadProjects();
     const [hp] = readHash().split("/");
     const initial =
-      [hp, projId(), ls.get("kanban:project")].find(
+      [hp, projId(), ls.get("duxtea:project") ?? ""].map(currentProjectId).find(
         (id) => id && projects().some((p) => p.id === id)
       ) || projects()[0]?.id;
     if (!initial) {
@@ -374,13 +380,20 @@ export async function bootApp() {
       return;
     }
     setProjId(initial);
-    ls.set("kanban:project", initial);
+    ls.set("duxtea:project", initial);
     await loadBoard();
     routeFromHash();
   } catch (err) {
     setOnline(false);
     showToast((err as Error).message || "Không thể kết nối tới máy chủ");
   }
+}
+
+function currentProjectId(id: string): string {
+  if (id === LEGACY_PROJECT_ID && !projects().some((p) => p.id === id) && projects().some((p) => p.id === PRODUCT_SLUG)) {
+    return PRODUCT_SLUG;
+  }
+  return id;
 }
 
 export function memberByName(name?: string): Member | undefined {

@@ -3,11 +3,12 @@ import { Flip } from "gsap/Flip";
 import { createSignal } from "solid-js";
 import { ROLE_DONE } from "../../shared/constants";
 import type { Column, Member, Task } from "../../shared/types";
+import { readPreference } from "./storage";
 
 gsap.registerPlugin(Flip);
 
 export const MAX_FLIP_CARDS = 12;
-const MOTION_STORAGE_KEY = "kanban:motion";
+const MOTION_STORAGE_KEY = "duxtea:motion";
 const REMOTE_EVENT_TTL_MS = 10_000;
 const CONSUME_EVENT_TTL_MS = 8_000;
 const ACTOR_LIVE_MS = 90_000;
@@ -41,7 +42,7 @@ export interface TaskPulse {
 function readStoredMotion(): boolean {
   try {
     if (typeof localStorage === "undefined") return true;
-    return localStorage.getItem(MOTION_STORAGE_KEY) !== "0";
+    return readPreference(MOTION_STORAGE_KEY) !== "0";
   } catch {
     return true;
   }

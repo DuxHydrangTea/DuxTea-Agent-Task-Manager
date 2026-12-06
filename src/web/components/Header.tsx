@@ -1,4 +1,5 @@
 import { For, Show, createSignal } from "solid-js";
+import { DATABASE_FILE, PRODUCT_NAME } from "../../shared/brand";
 import { openPrompt } from "./DialogModal";
 import {
   boardState,
@@ -68,10 +69,10 @@ export function Header() {
   return (
     <header>
       <div class="brand" onClick={() => !renaming() && startRename()}>
-        <img class="logo" src="/logo.svg" alt="DuxTea" />
+        <img class="logo" src="/logo.svg" alt={PRODUCT_NAME} />
         <Show
           when={renaming()}
-          fallback={<span id="boardName">{boardState.settings.board || "DuxTea"}</span>}
+          fallback={<span id="boardName">{boardState.settings.board || PRODUCT_NAME}</span>}
         >
           <input
             ref={inputRef}
@@ -86,7 +87,7 @@ export function Header() {
         </Show>
       </div>
 
-      <span class="sync" title={boardState.db || "kanban.db"}>
+      <span class="sync" title={boardState.db || DATABASE_FILE}>
         <span class={`dot ${online() === false ? "off" : ""}`} />
         <span id="dbName">{online() === false ? "Ngoại tuyến" : "SQLite"}</span>
       </span>

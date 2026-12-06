@@ -11,7 +11,7 @@
     </linearGradient>
   </defs>
   <rect x="6" y="6" width="52" height="52" rx="14" fill="url(#duxtea-bg)" stroke="#334155" stroke-width="1.5"/>
-  <!-- Stylized tea leaf framing three kanban bars -->
+  <!-- Stylized tea leaf framing three task bars -->
   <path d="M46 16C34 16 22 22 18 34c-1.4 4.2-.6 8.4 1.8 11.4 3 2.4 7.2 3.2 11.4 1.8C43.2 43.2 48 31 46 16Z" fill="url(#duxtea-leaf)" fill-opacity="0.22" stroke="url(#duxtea-leaf)" stroke-width="2" stroke-linejoin="round"/>
   <rect x="21" y="25" width="5" height="16" rx="2.5" fill="#60a5fa"/>
   <rect x="29.5" y="21" width="5" height="20" rx="2.5" fill="#fbbf24"/>

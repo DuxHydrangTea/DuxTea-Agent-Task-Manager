@@ -2165,8 +2165,9 @@ input.toggle:checked::after {
 
 .dialog-panel {
   width: min(440px, 100%);
-  background: var(--surface, #161920);
-  border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
   border-radius: 12px;
   padding: 18px 20px;
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
@@ -2192,7 +2193,7 @@ input.toggle:checked::after {
   margin: 0;
   font-size: 13px;
   line-height: 1.5;
-  color: var(--muted, #9aa4b2);
+  color: var(--muted);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -2242,8 +2243,8 @@ input.toggle:checked::after {
   padding: 10px 12px;
   margin-bottom: 14px;
   border-radius: 8px;
-  background: var(--surface-2, rgba(255, 255, 255, 0.03));
-  border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+  background: var(--card);
+  border: 1px solid var(--border);
 }
 
 .git-row {

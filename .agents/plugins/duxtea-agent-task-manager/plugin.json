@@ -1,0 +1,12 @@
+{
+  "name": "duxtea-agent-task-manager",
+  "displayName": "DuxTea-Agent-Task-Manager",
+  "version": "0.1.0",
+  "description": "Local task board MCP server for duxtea-agent-task-manager: list, create, start, update, plan, comment on, and finish tasks on this project's board.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Check the task board and summarize open tasks",
+    "Pick the next highest-priority task on the task board and start it",
+    "Give a standup summary of in-progress, review, and next-up tasks"
+  ]
+}

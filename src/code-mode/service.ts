@@ -1,5 +1,6 @@
 import { z } from "zod";
-import type { KanbanDB } from "../store/db";
+import type { TaskManagerDB } from "../store/db";
+import { LEGACY_BRAND } from "../shared/brand";
 import { bearer, CodeModeError, digest, parse, randomUUID, secret } from "./common";
 import { readCapabilities, type ReadCapability } from "./read";
 import { runCode } from "./runner";
@@ -32,7 +33,7 @@ export class CodeMode {
   readonly drafts: Drafts;
   readonly lifecycle: Lifecycle;
 
-  constructor(readonly kdb: KanbanDB, pairingCode?: string) {
+  constructor(readonly kdb: TaskManagerDB, pairingCode?: string) {
     this.pairingDigest = pairingCode && digest(pairingCode);
     kdb.db.exec(`
       CREATE TABLE IF NOT EXISTS code_mode_projects (
@@ -146,8 +147,8 @@ export class CodeMode {
     const entries: Array<[string, z.ZodType]> = Object.entries(readCapabilities).map(([name, capability]) => [name, capability.schema]);
     if (credential.scopes.includes("draft")) entries.push(...Object.entries(draftSchemas));
     const all = entries
-      .filter(([key]) => !name || `kanban.${key}`.includes(name))
-      .map(([name, schema]) => ({ name: `kanban.${name}`, inputSchema: z.toJSONSchema(schema, { io: "input" }) }));
+      .filter(([key]) => !name || `duxtea.${key}`.includes(name.replace(`${LEGACY_BRAND}.`, "duxtea.")))
+      .map(([name, schema]) => ({ name: `duxtea.${name}`, inputSchema: z.toJSONSchema(schema, { io: "input" }) }));
     return { sdkVersion, items: all.slice(offset, offset + limit), nextOffset: offset + limit < all.length ? offset + limit : null };
   }
 

@@ -2,7 +2,7 @@
 
 **Trạng thái** · Triển khai theo AK-28–AK-32
 
-**Phạm vi** · Web Kanban, MCP, SQLite và Git worktree của DuxTea
+**Phạm vi** · Bảng công việc web, MCP, SQLite và Git worktree của DuxTea
 
 ## 1. Mục tiêu
 

@@ -28,37 +28,37 @@ describe("loadEnvFile", () => {
       [
         "# a comment",
         "",
-        "AGENT_KANBAN_ENV_TEST_A=one",
-        "export AGENT_KANBAN_ENV_TEST_B=\"two with spaces\"",
-        "AGENT_KANBAN_ENV_TEST_C='three'",
-        "AGENT_KANBAN_ENV_TEST_D=already-set",
+        "DUXTEA_AGENT_TASK_MANAGER_ENV_TEST_A=one",
+        "export DUXTEA_AGENT_TASK_MANAGER_ENV_TEST_B=\"two with spaces\"",
+        "DUXTEA_AGENT_TASK_MANAGER_ENV_TEST_C='three'",
+        "DUXTEA_AGENT_TASK_MANAGER_ENV_TEST_D=already-set",
       ].join("\n"),
       "utf8"
     );
 
     const saved = {
-      A: process.env.AGENT_KANBAN_ENV_TEST_A,
-      B: process.env.AGENT_KANBAN_ENV_TEST_B,
-      C: process.env.AGENT_KANBAN_ENV_TEST_C,
-      D: process.env.AGENT_KANBAN_ENV_TEST_D,
+      A: process.env.DUXTEA_AGENT_TASK_MANAGER_ENV_TEST_A,
+      B: process.env.DUXTEA_AGENT_TASK_MANAGER_ENV_TEST_B,
+      C: process.env.DUXTEA_AGENT_TASK_MANAGER_ENV_TEST_C,
+      D: process.env.DUXTEA_AGENT_TASK_MANAGER_ENV_TEST_D,
     };
-    delete process.env.AGENT_KANBAN_ENV_TEST_A;
-    delete process.env.AGENT_KANBAN_ENV_TEST_B;
-    delete process.env.AGENT_KANBAN_ENV_TEST_C;
-    process.env.AGENT_KANBAN_ENV_TEST_D = "from-env";
+    delete process.env.DUXTEA_AGENT_TASK_MANAGER_ENV_TEST_A;
+    delete process.env.DUXTEA_AGENT_TASK_MANAGER_ENV_TEST_B;
+    delete process.env.DUXTEA_AGENT_TASK_MANAGER_ENV_TEST_C;
+    process.env.DUXTEA_AGENT_TASK_MANAGER_ENV_TEST_D = "from-env";
 
     try {
       loadEnvFile(envPath);
-      expect(Reflect.get(process.env, "AGENT_KANBAN_ENV_TEST_A")).toBe("one");
-      expect(Reflect.get(process.env, "AGENT_KANBAN_ENV_TEST_B")).toBe("two with spaces");
-      expect(Reflect.get(process.env, "AGENT_KANBAN_ENV_TEST_C")).toBe("three");
-      expect(Reflect.get(process.env, "AGENT_KANBAN_ENV_TEST_D")).toBe("from-env");
+      expect(Reflect.get(process.env, "DUXTEA_AGENT_TASK_MANAGER_ENV_TEST_A")).toBe("one");
+      expect(Reflect.get(process.env, "DUXTEA_AGENT_TASK_MANAGER_ENV_TEST_B")).toBe("two with spaces");
+      expect(Reflect.get(process.env, "DUXTEA_AGENT_TASK_MANAGER_ENV_TEST_C")).toBe("three");
+      expect(Reflect.get(process.env, "DUXTEA_AGENT_TASK_MANAGER_ENV_TEST_D")).toBe("from-env");
     } finally {
       for (const [suffix, key] of [
-        ["A", "AGENT_KANBAN_ENV_TEST_A"],
-        ["B", "AGENT_KANBAN_ENV_TEST_B"],
-        ["C", "AGENT_KANBAN_ENV_TEST_C"],
-        ["D", "AGENT_KANBAN_ENV_TEST_D"],
+        ["A", "DUXTEA_AGENT_TASK_MANAGER_ENV_TEST_A"],
+        ["B", "DUXTEA_AGENT_TASK_MANAGER_ENV_TEST_B"],
+        ["C", "DUXTEA_AGENT_TASK_MANAGER_ENV_TEST_C"],
+        ["D", "DUXTEA_AGENT_TASK_MANAGER_ENV_TEST_D"],
       ] as const) {
         if (saved[suffix] === undefined) {
           delete process.env[key];

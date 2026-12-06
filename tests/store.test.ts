@@ -2,11 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { KanbanDB } from "../src/store/db";
+import { TaskManagerDB } from "../src/store/db";
 
-function withTempDb(fn: (db: KanbanDB) => void) {
+function withTempDb(fn: (db: TaskManagerDB) => void) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "ak-store-"));
-  const db = KanbanDB.open(path.join(dir, "k.db"), "me");
+  const db = TaskManagerDB.open(path.join(dir, "k.db"), "me");
   try {
     fn(db);
   } finally {

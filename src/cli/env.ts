@@ -40,12 +40,11 @@ export function loadEnvFile(envPath: string): void {
   });
 }
 
-export function warnLegacyEnv(): void {
-  for (const key of Object.keys(process.env)) {
-    if (key.startsWith("LOCAL_KANBAN_")) {
-      const next = `AGENT_KANBAN_${key.slice("LOCAL_KANBAN_".length)}`;
-      console.error(`warning: ${key} is ignored since the rename; use ${next}`);
-    }
+export function inheritLegacyEnv(): void {
+  for (const suffix of ["CONFIG_PATH", "ADDR", "DB", "URL"]) {
+    const key = `DUXTEA_AGENT_TASK_MANAGER_${suffix}`;
+    const legacy = process.env[`AGENT_KANBAN_${suffix}`] ?? process.env[`LOCAL_KANBAN_${suffix}`];
+    if (process.env[key] === undefined && legacy !== undefined) process.env[key] = legacy;
   }
 }
 
