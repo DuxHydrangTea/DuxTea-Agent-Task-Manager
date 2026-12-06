@@ -1,4 +1,4 @@
-import { Show, createSignal, onCleanup, onMount } from "solid-js";
+import { Match, Show, Switch, createSignal, onCleanup, onMount } from "solid-js";
 import { ActivityBubble } from "./components/ActivityBubble";
 import { Board } from "./components/Board";
 import { DiagramModal } from "./components/DiagramModal";
@@ -8,11 +8,13 @@ import { Palette, closePalette, openPalette, palOpen } from "./components/Palett
 import { PlansViewer } from "./components/PlansViewer";
 import { Presentation } from "./components/Presentation";
 import { ProjectsSidebar } from "./components/ProjectsSidebar";
+import { ProjectChat } from "./components/ProjectChat";
 import { SettingsDrawer, closeSettings } from "./components/SettingsDrawer";
 import { TaskDrawer } from "./components/TaskDrawer";
 import {
   bootApp,
   closeTask,
+  projId,
   projOpen,
   routeFromHash,
   toastMsg,
@@ -129,11 +131,17 @@ export default function App() {
 
       <Show when={!presenting()}><ProjectsSidebar /></Show>
 
-      <div class="app">
+      <div class="app" classList={{ "app-chat": !presenting() && viewMode() === "chat" }}>
         <Show when={!presenting()}><Header /></Show>
         <main>
           <Show when={presenting()} fallback={
-            <Show when={viewMode() === "board"} fallback={<PlansViewer />}><Board /></Show>
+            <Switch>
+              <Match when={viewMode() === "board"}><Board /></Match>
+              <Match when={viewMode() === "plans"}><PlansViewer /></Match>
+              <Match when={viewMode() === "chat"}>
+                <Show when={projId()} keyed>{(projectId) => <ProjectChat projectId={projectId} />}</Show>
+              </Match>
+            </Switch>
           }>
             <Presentation onClose={closePresentation} />
           </Show>

@@ -74,7 +74,7 @@ const [projects, setProjects] = createSignal<ProjectSummary[]>([]);
 const [projId, setProjId] = createSignal<string>("");
 const [openTaskId, setOpenTaskId] = createSignal<string | null>(null);
 const [projOpen, setProjOpen] = createSignal<boolean>(ls.get("duxtea:projects") === "1");
-const [viewMode, setViewMode] = createSignal<"board" | "plans">("board");
+const [viewMode, setViewMode] = createSignal<"board" | "plans" | "chat">("board");
 const [selectedPlanId, setSelectedPlanId] = createSignal<string | null>(null);
 const [online, setOnline] = createSignal<boolean | null>(null);
 const [savedLabel, setSavedLabel] = createSignal<string>("");
@@ -247,12 +247,12 @@ export function setHash(...parts: string[]) {
 
 export async function switchProject(pid: string, fromRoute = false) {
   if (!pid || !projects().some((p) => p.id === pid)) return;
-  if (openTaskId()) closeTask();
+  dismissTask();
   setProjId(pid);
   ls.set("duxtea:project", pid);
   setFilterText("");
   await loadBoard();
-  if (!fromRoute) setHash(pid);
+  if (!fromRoute) setHash(...(viewMode() === "chat" ? [pid, "chat"] : [pid]));
 }
 
 export function toggleProjects(on = !projOpen()) {
@@ -302,7 +302,8 @@ export async function deleteProject(pid: string) {
 
 export function openTask(id: string) {
   setOpenTaskId(id);
-  setHash(projId(), id);
+  if (viewMode() === "chat") setHash(projId(), "chat", id);
+  else setHash(projId(), id);
 }
 
 export function openPlan(id: string | null = selectedPlanId()) {
@@ -320,19 +321,44 @@ export function showBoard() {
   setHash(projId());
 }
 
-export function closeTask() {
+export function showProjectChat() {
+  dismissTask();
+  setViewMode("chat");
+  setSelectedPlanId(null);
+  setHash(projId(), "chat");
+}
+
+function dismissTask() {
   const id = openTaskId();
   if (id) {
     flush(`title:${id}`);
     flush(`desc:${id}`);
   }
   setOpenTaskId(null);
+}
+
+export function closeTask() {
+  dismissTask();
   if (viewMode() === "plans") {
     if (selectedPlanId()) setHash(projId(), "plans", selectedPlanId()!);
     else setHash(projId(), "plans");
+  } else if (viewMode() === "chat") {
+    setHash(projId(), "chat");
   } else {
     setHash(projId());
   }
+}
+
+function applyProjectRoute(second?: string, third?: string) {
+  if (second === "plans") {
+    setViewMode("plans");
+    setSelectedPlanId(third || null);
+    setOpenTaskId(null);
+    return;
+  }
+  setViewMode(second === "chat" ? "chat" : "board");
+  const id = second === "chat" ? third : second;
+  setOpenTaskId(id && boardState.tasks.some((task) => task.id === id) ? id : null);
 }
 
 export function routeFromHash() {
@@ -343,28 +369,11 @@ export function routeFromHash() {
   }
   if (hp && hp !== projId() && projects().some((p) => p.id === hp)) {
     void switchProject(hp, true).then(() => {
-      if (second === "plans") {
-        setViewMode("plans");
-        setSelectedPlanId(third || null);
-      } else if (second && boardState.tasks.some((t) => t.id === second)) {
-        setViewMode("board");
-        setOpenTaskId(second);
-      }
+      if (projId() === hp) applyProjectRoute(second, third);
     });
     return;
   }
-  if (second === "plans") {
-    setViewMode("plans");
-    setSelectedPlanId(third || null);
-    setOpenTaskId(null);
-    return;
-  }
-  setViewMode("board");
-  if (second && boardState.tasks.some((t) => t.id === second)) {
-    setOpenTaskId(second);
-  } else if (!second && openTaskId()) {
-    setOpenTaskId(null);
-  }
+  applyProjectRoute(second, third);
 }
 
 export async function bootApp() {

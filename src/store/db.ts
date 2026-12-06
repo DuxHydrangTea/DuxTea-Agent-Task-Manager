@@ -58,6 +58,14 @@ const SCHEMA_STATEMENTS = [
     DELETE FROM task_handoff_history WHERE project=OLD.project AND task_id=OLD.id;
     DELETE FROM task_handoff_requests WHERE project=OLD.project AND task_id=OLD.id;
   END`,
+  `CREATE TABLE IF NOT EXISTS project_chat_turns (
+    id INTEGER PRIMARY KEY, project TEXT NOT NULL, request_id TEXT NOT NULL,
+    message TEXT NOT NULL, reply TEXT NOT NULL DEFAULT '', error TEXT NOT NULL DEFAULT '',
+    created_tasks TEXT NOT NULL DEFAULT '[]', created INTEGER NOT NULL, deadline INTEGER NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('pending','complete','failed')), attempt TEXT NOT NULL,
+    UNIQUE(project,request_id))`,
+  `CREATE INDEX IF NOT EXISTS project_chat_history ON project_chat_turns(project,id)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS project_chat_pending ON project_chat_turns(project) WHERE state='pending'`,
 ];
 
 export type NotifyFn = (project: string, event: Event) => void;
@@ -324,7 +332,7 @@ export class TaskManagerDB {
       if (this.db.query("SELECT 1 FROM projects WHERE id=?").get(PRODUCT_SLUG)) return;
 
       for (const table of ["columns", "labels", "tasks", "comments", "events", "task_handoffs",
-        "task_handoff_history", "task_handoff_requests"]) {
+        "task_handoff_history", "task_handoff_requests", "project_chat_turns"]) {
         this.db.query(`UPDATE ${table} SET project=? WHERE project=?`).run(PRODUCT_SLUG, LEGACY_PROJECT_ID);
       }
       for (const table of ["code_mode_projects", "code_mode_credentials", "code_mode_runs",
@@ -481,6 +489,7 @@ export class TaskManagerDB {
         `DELETE FROM columns WHERE project=?`,
         `DELETE FROM labels WHERE project=?`,
         `DELETE FROM events WHERE project=?`,
+        `DELETE FROM project_chat_turns WHERE project=?`,
         `DELETE FROM projects WHERE id=?`,
       ]) {
         this.db.query(q).run(id);

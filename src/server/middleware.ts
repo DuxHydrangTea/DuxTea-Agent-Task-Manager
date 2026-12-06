@@ -1,5 +1,16 @@
 import type { MiddlewareHandler } from "hono";
 
+export async function readJsonBody(req: Request, maxBytes: number): Promise<unknown> {
+  const lenHeader = req.headers.get("content-length");
+  if (lenHeader && Number(lenHeader) > maxBytes) {
+    throw new Error("request body too large");
+  }
+  const buf = await req.arrayBuffer();
+  if (buf.byteLength > maxBytes) throw new Error("request body too large");
+  if (buf.byteLength === 0) return {};
+  return JSON.parse(new TextDecoder().decode(buf));
+}
+
 /**
  * Strips optional port and IPv6 brackets from a Host header value.
  */

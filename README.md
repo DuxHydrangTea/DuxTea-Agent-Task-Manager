@@ -42,6 +42,12 @@ Dùng `DUXTEA_AGENT_TASK_MANAGER_CONFIG_PATH` để chọn thư mục cấu hìn
 | Làm việc song song | Bật **Dùng Git Worktree riêng cho mỗi task** trong Cài đặt. Agent nhận đường dẫn worktree khi gọi `start_task`. Tùy chọn này cần một repo Git. |
 | Push nhánh gốc | Bấm **Sync main** hoặc **Sync {nhánh gốc}** trên thanh đầu bảng. Kiểm tra remote, nhánh đích và các commit trong hộp xác nhận trước khi push. |
 
+## Chat AI theo dự án
+
+Mở **Chat AI** trên bảng để trao đổi với DeepSeek về việc cần làm. Ví dụ, gửi “Tạo task thêm bộ lọc người phụ trách. Người dùng cần chọn một người hoặc xem các task chưa giao.” DeepSeek có thể hỏi thêm trước khi tạo thẻ. Thẻ được đưa vào **Cần làm** với tiêu chí hoàn thành và checklist. Bấm liên kết trong chat để mở thẻ.
+
+Lịch sử chat được lưu theo từng dự án trong SQLite. Chat gửi yêu cầu và ngữ cảnh gần đây tới endpoint LLM đã cấu hình ở backend.
+
 ## Chạy agent trên task
 
 Bấm **Chạy agent** trong chi tiết task để DuxTea dùng DeepSeek. Đặt các biến sau trong môi trường backend hoặc file .env dùng khi khởi động DuxTea.

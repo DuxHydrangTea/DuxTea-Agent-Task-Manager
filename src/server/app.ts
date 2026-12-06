@@ -24,7 +24,8 @@ import { GitPushError, previewBasePush, pushBaseBranch } from "../store/git-push
 import { HandoffError, handoffErrorStatus } from "../store/handoffs";
 import { serveStaticAsset } from "./assets";
 import { mountCodingAgent } from "./coding-agent";
-import { localOnly } from "./middleware";
+import { localOnly, readJsonBody } from "./middleware";
+import { mountProjectChat } from "./project-chat";
 import { SSEHub } from "./sse";
 
 type OpFn = (store: ProjectStore, who: string, body: unknown) => unknown;
@@ -114,19 +115,6 @@ function operationError(c: Context, err: unknown) {
 const MAX_META_BODY = 1 << 20; // 1 MiB
 const MAX_OP_BODY = 20 << 20; // 20 MiB
 
-async function readJsonBody(req: Request, maxBytes: number): Promise<unknown> {
-  const lenHeader = req.headers.get("content-length");
-  if (lenHeader && Number(lenHeader) > maxBytes) {
-    throw new Error("request body too large");
-  }
-  const buf = await req.arrayBuffer();
-  if (buf.byteLength > maxBytes) {
-    throw new Error("request body too large");
-  }
-  if (buf.byteLength === 0) return {};
-  return JSON.parse(new TextDecoder().decode(buf));
-}
-
 export interface AppOptions {
   pairingCode?: string;
   defaultProject?: string;
@@ -153,6 +141,7 @@ export function createApp(db?: TaskManagerDB, options: AppOptions = {}): Hono {
   const hub = new SSEHub();
   db.notify = (project, event) => hub.publish(project, event);
   mountCodingAgent(app, db);
+  mountProjectChat(app, db);
 
   app.all("/mcp", async (c) => {
     const reqUrl = new URL(c.req.url);

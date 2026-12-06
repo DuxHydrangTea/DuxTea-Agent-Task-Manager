@@ -16,6 +16,7 @@ import {
   setFilterWho,
   setSortMode,
   showBoard,
+  showProjectChat,
   sortMode,
   viewMode,
 } from "../state/board";
@@ -109,41 +110,52 @@ export function Header() {
         >
           Kế hoạch
         </button>
+        <button
+          type="button"
+          class={viewMode() === "chat" ? "on" : ""}
+          aria-pressed={viewMode() === "chat"}
+          disabled={!projId()}
+          onClick={showProjectChat}
+        >
+          Chat AI
+        </button>
       </div>
 
       <div class="spacer" />
 
-      <input
-        class="search"
-        placeholder="Lọc trên bảng..."
-        value={filterText()}
-        onInput={(e) => withFilterFlip(() => setFilterText(e.currentTarget.value))}
-      />
+      <Show when={viewMode() !== "chat"}>
+        <input
+          class="search"
+          placeholder="Lọc trên bảng..."
+          value={filterText()}
+          onInput={(e) => withFilterFlip(() => setFilterText(e.currentTarget.value))}
+        />
 
-      <select
-        class="ctl"
-        aria-label="Lọc theo người phụ trách"
-        value={filterWho()}
-        onChange={(e) => withFilterFlip(() => setFilterWho(e.currentTarget.value))}
-      >
-        <option value="">Tất cả phụ trách</option>
-        <option value="__none">Chưa giao</option>
-        <For each={boardState.members}>
-          {(m) => <option value={m.name}>{m.name}</option>}
-        </For>
-      </select>
+        <select
+          class="ctl"
+          aria-label="Lọc theo người phụ trách"
+          value={filterWho()}
+          onChange={(e) => withFilterFlip(() => setFilterWho(e.currentTarget.value))}
+        >
+          <option value="">Tất cả phụ trách</option>
+          <option value="__none">Chưa giao</option>
+          <For each={boardState.members}>
+            {(m) => <option value={m.name}>{m.name}</option>}
+          </For>
+        </select>
 
-      <select
-        class="ctl"
-        aria-label="Thứ tự sắp xếp"
-        value={sortMode()}
-        onChange={(e) => withFilterFlip(() => setSortMode(e.currentTarget.value))}
-      >
-        <option value="updated">Sắp xếp: Cập nhật</option>
-        <option value="manual">Sắp xếp: Thủ công</option>
-        <option value="priority">Sắp xếp: Ưu tiên</option>
-        <option value="created">Sắp xếp: Mới tạo</option>
-      </select>
+        <select
+          class="ctl"
+          aria-label="Thứ tự sắp xếp"
+          value={sortMode()}
+          onChange={(e) => withFilterFlip(() => setSortMode(e.currentTarget.value))}
+        >
+          <option value="updated">Sắp xếp: Cập nhật</option>
+          <option value="manual">Sắp xếp: Thủ công</option>
+          <option value="priority">Sắp xếp: Ưu tiên</option>
+          <option value="created">Sắp xếp: Mới tạo</option>
+        </select>
+      </Show>
 
       <button class="ctl" type="button" onClick={() => openPalette()} title="Tìm kiếm toàn cục (/)">
         🔎 <span class="kbd">/</span>
@@ -153,11 +165,13 @@ export function Header() {
         ⚙ Cài đặt
       </button>
 
-      <SyncBaseButton />
+      <Show when={viewMode() !== "chat"}>
+        <SyncBaseButton />
 
-      <button class="btn" type="button" onClick={() => void addNewTask()}>
-        + Thêm việc
-      </button>
+        <button class="btn" type="button" onClick={() => void addNewTask()}>
+          + Thêm việc
+        </button>
+      </Show>
     </header>
   );
 }

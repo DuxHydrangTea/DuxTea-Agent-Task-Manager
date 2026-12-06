@@ -264,6 +264,27 @@ export interface SearchHit {
   snippet?: string;
 }
 
+export interface ProjectChatTask {
+  id: string;
+  title: string;
+}
+
+export interface ProjectChatTurn {
+  id: number;
+  requestId: string;
+  message: string;
+  reply?: string;
+  error?: string;
+  tasks: ProjectChatTask[];
+  state: "pending" | "complete" | "failed";
+}
+
+export interface ProjectChatPage {
+  turns: ProjectChatTurn[];
+  older?: number;
+  unavailable?: string;
+}
+
 export type AgentRunStep = {
   id: number;
   kind: "model" | "tool";
