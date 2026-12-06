@@ -32,7 +32,7 @@ export const THEME_VI: Record<string, string> = {
 
 export const ROLE_VI: Record<string, string> = {
   "": "Thông thường",
-  pending_merge: "Chờ merge",
+  pending_merge: "Chờ Gộp",
   done: "Hoàn thành",
   closed: "Đóng / Hủy",
 };

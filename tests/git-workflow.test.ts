@@ -331,7 +331,7 @@ describe("Git branch, approveTask, and mergeTask workflow", () => {
       git(repoDir, "add", "-A");
       git(repoDir, "commit", "-m", "feat: branch change");
 
-      expect(() => s.mergeTask("me", conflictTask.id)).toThrow(/Chờ merge/);
+      expect(() => s.mergeTask("me", conflictTask.id)).toThrow(/Chờ Gộp/);
       expect(s.approveTask("me", conflictTask.id).task.column).toBe("pending_merge");
       expect(() => s.mergeTask("me", conflictTask.id)).toThrow(/Xung đột/);
       expect(s.task(conflictTask.id)).toMatchObject({ column: "pending_merge" });

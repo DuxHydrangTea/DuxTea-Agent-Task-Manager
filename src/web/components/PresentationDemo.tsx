@@ -8,7 +8,7 @@ export const demoSteps = [
   { id: "todo", status: "Cần làm", detail: "Trong giao diện sáng, hộp thoại thêm việc vẫn có nền tối." },
   { id: "doing", status: "Đang làm", detail: "Agent tái hiện lỗi và sửa nguồn màu của hộp thoại." },
   { id: "review", status: "Chờ duyệt", detail: "Mở lại cùng hộp thoại. Nền và chữ đã khớp với giao diện sáng." },
-  { id: "pending_merge", status: "Chờ merge", detail: "Kết quả đã được duyệt. Nhánh sửa lỗi đang chờ gộp." },
+  { id: "pending_merge", status: "Chờ Gộp", detail: "Kết quả đã được duyệt. Nhánh sửa lỗi đang chờ gộp." },
   { id: "done", status: "Hoàn thành", detail: "Bản sửa đã được gộp. Kết quả vẫn xem được ngay trên task." },
 ] as const;
 

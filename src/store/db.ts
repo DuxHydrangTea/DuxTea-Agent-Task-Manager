@@ -4,6 +4,7 @@ import {
   ROLE_DONE,
   ROLE_CLOSED,
   ROLE_PENDING_MERGE,
+  PENDING_MERGE_LABEL,
   closedColumn,
   defaultColumns,
   defaultLabels,
@@ -209,6 +210,30 @@ export class TaskManagerDB {
 
     this.addColumnRoles();
     this.addPendingMergeColumns();
+    this.renamePendingMergeColumns();
+  }
+
+  /**
+   * Refresh the display name of pending-merge columns ("Chờ merge" → "Chờ Gộp")
+   * without touching the status key / role stored in the database.
+   */
+  private renamePendingMergeColumns(): void {
+    const key = "migrated:pending-merge-column-name";
+    this.db.transaction(() => {
+      if (this.db.query("SELECT 1 FROM meta WHERE key=?").get(key)) return;
+      const rows = this.db
+        .query("SELECT project,id,name FROM columns WHERE role=?")
+        .all(ROLE_PENDING_MERGE) as Array<{ project: string; id: string; name: string }>;
+      for (const row of rows) {
+        const name = row.name.trim().toLowerCase();
+        if (name !== "chờ merge" && name !== "chờ gộp") continue;
+        if (row.name === PENDING_MERGE_LABEL) continue;
+        this.db
+          .query("UPDATE columns SET name=? WHERE project=? AND id=?")
+          .run(PENDING_MERGE_LABEL, row.project, row.id);
+      }
+      putMeta(this.db, key, 1);
+    }).immediate();
   }
 
   private addPendingMergeColumns(): void {

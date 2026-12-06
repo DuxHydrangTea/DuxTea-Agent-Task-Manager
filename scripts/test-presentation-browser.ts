@@ -72,7 +72,7 @@ try {
     "presentation-recap-in", "presentation-thanks-in"];
   const pointNames = ["presentation-point-cut", "presentation-point-pull", "presentation-point-stamp",
     "presentation-point-scan", "presentation-point-unfold", "presentation-point-settle"];
-  const statuses = ["Cần làm", "Đang làm", "Chờ duyệt", "Chờ merge", "Hoàn thành"];
+  const statuses = ["Cần làm", "Đang làm", "Chờ duyệt", "Chờ Gộp", "Hoàn thành"];
   const journey = stage.locator(".presentation-active .presentation-journey");
   const popup = stage.locator(".presentation-active .presentation-popup-figure");
   let originalSurface = "";

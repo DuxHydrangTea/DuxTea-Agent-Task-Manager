@@ -799,7 +799,7 @@ export class ProjectStore {
 
       this.checkCol(d, column);
       if (d.cols.find((c) => c.id === column)?.role === ROLE_PENDING_MERGE) {
-        throw new Error("Task mới cần qua bước duyệt trước khi vào Chờ merge.");
+        throw new Error("Task mới cần qua bước duyệt trước khi vào Chờ Gộp.");
       }
       checkPriority(priority);
       this.checkAssignee(d, assignee);
@@ -993,7 +993,7 @@ export class ProjectStore {
       this.guardHandoffWrite(who, via, input.id);
       const requested = d.cols.find((column) => column.id === input.column)!;
       if (requested.role === ROLE_PENDING_MERGE && from !== requested.id && !needsTaskMerge(t, d.st)) {
-        throw new Error("Chỉ task còn nhánh cần merge mới có thể vào cột Chờ merge.");
+        throw new Error("Chỉ task còn nhánh cần merge mới có thể vào cột Chờ Gộp.");
       }
       const destination = from !== requested.id && doneColumn(d.cols)?.id === requested.id
         ? approvedTaskColumn(d.cols, d.st, t) ?? requested
@@ -1967,7 +1967,7 @@ export class ProjectStore {
     const done = doneColumn(cols);
     if (!done) throw new Error("Bảng chưa có cột Hoàn thành.");
     if (!canMergeTask(cols, st, t) && !(t.column === done.id && needsTaskMerge(t, st))) {
-      throw new Error("Hãy chuyển task sang Chờ merge trước khi merge nhánh.");
+      throw new Error("Hãy chuyển task sang Chờ Gộp trước khi merge nhánh.");
     }
     const dir = this.kdb.projects().find((p) => p.id === this.pid)?.dir;
     if (!dir || !this.git(dir, ["rev-parse", "--is-inside-work-tree"]).ok) {

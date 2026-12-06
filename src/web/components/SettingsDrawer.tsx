@@ -215,7 +215,7 @@ export function SettingsDrawer() {
                 <div class="field">
                   <span>
                     Được merge vào nhánh gốc{" "}
-                    <small>Chuyển task đã duyệt và còn nhánh cần merge sang cột Chờ merge</small>
+                    <small>Chuyển task đã duyệt và còn nhánh cần merge sang cột Chờ Gộp</small>
                   </span>
                   <input
                     type="checkbox"
