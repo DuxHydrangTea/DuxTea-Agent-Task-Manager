@@ -113,6 +113,20 @@
   font-size: clamp(1rem, 1.65vw, 1.375rem);
 }
 
+.presentation-slide:is([data-slide="welcome"], [data-slide="thanks"]) {
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+}
+
+.presentation-slide:is([data-slide="welcome"], [data-slide="thanks"]) .presentation-intro {
+  width: min(100%, 840px);
+  margin-inline: auto;
+}
+
+.presentation-slide:is([data-slide="welcome"], [data-slide="thanks"]) h1 {
+  font-size: clamp(2.4rem, 8vw, 6rem);
+}
+
 .presentation-typed-word {
   white-space: nowrap;
 }
@@ -409,6 +423,11 @@
   [data-slide="lift"] { --point-entrance: presentation-point-stamp; }
   [data-slide="iris"] { --point-entrance: presentation-point-scan; }
   [data-slide="fold"] { --point-entrance: presentation-point-unfold; }
+  [data-slide="recap"] { --point-entrance: presentation-point-settle; }
+
+  .presentation-motion .presentation-active[data-slide="welcome"] .presentation-intro {
+    animation: presentation-welcome 480ms cubic-bezier(0.17, 0.79, 0.27, 1) both;
+  }
 
   .presentation-motion [data-transition] {
     --wipe-duration: 520ms;
@@ -477,6 +496,37 @@
     animation: presentation-fold-in 570ms cubic-bezier(0.25, 0.78, 0.22, 1) both;
   }
 
+  .presentation-motion [data-effect="welcome"] .presentation-active {
+    animation: presentation-welcome 480ms cubic-bezier(0.17, 0.79, 0.27, 1) both;
+  }
+
+  .presentation-motion [data-effect="recap"] .presentation-active {
+    animation: presentation-recap-in 470ms cubic-bezier(0.17, 0.79, 0.27, 1) both;
+  }
+
+  .presentation-motion [data-effect="thanks"] .presentation-active {
+    animation: presentation-thanks-in 540ms cubic-bezier(0.17, 0.79, 0.27, 1) both;
+  }
+
+}
+
+@keyframes presentation-welcome {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0); }
+}
+
+@keyframes presentation-recap-in {
+  from { clip-path: inset(0 0 100% 0); }
+  to { clip-path: inset(0); }
+}
+
+@keyframes presentation-thanks-in {
+  from { transform: scale(1.045); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+
+@keyframes presentation-point-settle {
+  from { transform: translateY(10px) scale(0.96); opacity: 0; }
 }
 
 @keyframes presentation-wipe {

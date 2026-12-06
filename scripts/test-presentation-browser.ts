@@ -24,7 +24,12 @@ try {
   const stage = deck.locator(".presentation-stage");
   const points = stage.locator(".presentation-active .presentation-points li");
   const card = stage.locator(".presentation-active .presentation-demo-card");
-  await deck.getByText("Slide 1/5", { exact: true }).waitFor();
+  await deck.getByText("Slide 1/8", { exact: true }).waitFor();
+  await deck.getByRole("heading", { name: "Xin chào!", exact: true }).waitFor();
+  assert.equal(await deck.getByText("0/0 ý", { exact: true }).count(), 0);
+  assert.equal(await deck.getByRole("button", { name: "Quay lại một bước" }).isDisabled(), true);
+  await deck.getByRole("button", { name: "Slide tiếp", exact: true }).click();
+  await deck.getByText("Slide 2/8", { exact: true }).waitFor();
   assert.equal(await points.count(), 0);
   assert.equal(await stage.locator(".presentation-typed-word > span").first().evaluate((letter) => getComputedStyle(letter).animationName),
     "presentation-type");
@@ -35,7 +40,7 @@ try {
   assert.equal(await points.count(), 2);
   await page.keyboard.press("Space");
   assert.equal(await points.count(), 3);
-  await deck.getByText("Slide 1/5", { exact: true }).waitFor();
+  await deck.getByText("Slide 2/8", { exact: true }).waitFor();
   const startTransition = () => page.evaluate(() => {
     document.querySelector<HTMLButtonElement>(".presentation-next")!.click();
     const stage = document.querySelector<HTMLElement>(".presentation-stage")!;
@@ -46,11 +51,11 @@ try {
   assert.deepEqual(await startTransition(), { direction: "forward", animation: "presentation-drag-in", hidden: "true" });
   assert.equal(await stage.locator(".presentation-active .presentation-cursor").evaluate((cursor) => getComputedStyle(cursor).animationName),
     "presentation-drag-cursor");
-  await deck.getByText("Slide 2/5", { exact: true }).waitFor();
+  await deck.getByText("Slide 3/8", { exact: true }).waitFor();
   assert.equal(await points.count(), 0);
   await page.keyboard.press("ArrowLeft");
   assert.equal(await stage.getAttribute("data-transition"), "backward");
-  await deck.getByText("Slide 1/5", { exact: true }).waitFor();
+  await deck.getByText("Slide 2/8", { exact: true }).waitFor();
   assert.equal(await points.count(), 3);
   await page.keyboard.press("ArrowLeft");
   assert.equal(await points.count(), 2);
@@ -63,14 +68,19 @@ try {
     await deck.getByRole("button", { name: "Toàn màn hình" }).waitFor();
   }
 
-  const transitionNames = ["presentation-drag-in", "presentation-lift-in", "presentation-iris-in", "presentation-fold-in"];
+  const transitionNames = ["presentation-drag-in", "presentation-lift-in", "presentation-iris-in", "presentation-fold-in",
+    "presentation-recap-in", "presentation-thanks-in"];
   const pointNames = ["presentation-point-cut", "presentation-point-pull", "presentation-point-stamp",
-    "presentation-point-scan", "presentation-point-unfold"];
+    "presentation-point-scan", "presentation-point-unfold", "presentation-point-settle"];
   const statuses = ["Cần làm", "Đang làm", "Chờ duyệt", "Chờ merge", "Hoàn thành"];
   const journey = stage.locator(".presentation-active .presentation-journey");
   const popup = stage.locator(".presentation-active .presentation-popup-figure");
   let originalSurface = "";
-  for (const [index, count] of [3, 4, 5, 3, 3].entries()) {
+  for (const [index, count] of [3, 4, 5, 3, 3, 3].entries()) {
+    if (index === 5) {
+      await deck.getByRole("heading", { name: "Tóm lại", exact: true }).waitFor();
+      assert.equal(await points.count(), 0);
+    }
     const remaining = count - await points.count();
     for (let step = 0; step < remaining; step++) {
       await deck.getByRole("button", { name: "Hiện ý tiếp", exact: true }).click();
@@ -110,18 +120,24 @@ try {
     }
     if (index < transitionNames.length) assert.equal((await startTransition()).animation, transitionNames[index]);
   }
+  await deck.getByText("Slide 8/8", { exact: true }).waitFor();
+  await deck.getByRole("heading", { name: "Cảm ơn mọi người!", exact: true }).waitFor();
+  assert.equal(await points.count(), 0);
+  assert.equal(await deck.getByText("0/0 ý", { exact: true }).count(), 0);
   await deck.getByRole("button", { name: "Kết thúc" }).click();
   await deck.waitFor({ state: "hidden" });
   await toggle.click();
   await page.setViewportSize({ width: 360, height: 760 });
   await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "dark" });
-  for (const count of [3, 4, 5, 3, 3]) {
+  for (const count of [0, 3, 4, 5, 3, 3, 3, 0]) {
     const remaining = count - await points.count();
     for (let step = 0; step < remaining; step++) {
       await deck.getByRole("button", { name: "Hiện ý tiếp", exact: true }).click();
     }
     assert.equal(await points.count(), count);
-    assert.equal(await points.last().locator("h2").evaluate((heading) => getComputedStyle(heading).animationName), "none");
+    if (count > 0) {
+      assert.equal(await points.last().locator("h2").evaluate((heading) => getComputedStyle(heading).animationName), "none");
+    }
     if (count === 5) {
       assert.equal(await journey.evaluate((board) => getComputedStyle(board).animationName), "none");
       assert.equal(await popup.getAttribute("data-version"), "after");
@@ -144,7 +160,7 @@ try {
   await deck.waitFor({ state: "hidden" });
   assert.equal(await toggle.evaluate((element) => element === document.activeElement), true);
   await toggle.click();
-  await deck.getByText("Slide 1/5", { exact: true }).waitFor();
+  await deck.getByText("Slide 1/8", { exact: true }).waitFor();
   assert.equal(await points.count(), 0);
   await page.keyboard.press("Escape");
   await deck.waitFor({ state: "hidden" });

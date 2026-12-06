@@ -5,6 +5,13 @@ import "../styles/presentation.css";
 
 const slides = [
   {
+    effect: "welcome",
+    label: "Quy trình làm việc với AI Agent",
+    title: "Xin chào!",
+    summary: "Hôm nay mình sẽ giới thiệu cách nhóm giao việc, theo dõi và duyệt kết quả của AI Agent với DuxTea.",
+    points: [],
+  },
+  {
     effect: "print",
     label: "Bài toán",
     title: "Giao việc cho AI, rồi theo dõi ở đâu?",
@@ -56,6 +63,24 @@ const slides = [
       ["Người duyệt có căn cứ", "Thay đổi, kết quả kiểm thử và commit đi cùng task."],
     ],
   },
+  {
+    effect: "recap",
+    label: "Kết luận",
+    title: "Tóm lại",
+    summary: "Một quy trình để cả nhóm cùng theo dõi công việc của AI Agent.",
+    points: [
+      ["Giao việc rõ ràng", "Mỗi task ghi yêu cầu, đầu ra và checklist."],
+      ["Theo dõi agent thực hiện", "Xem tiến độ và kết quả kiểm thử ngay trên task."],
+      ["Duyệt trước khi hoàn tất", "Người phụ trách xem thay đổi và quyết định có chấp nhận kết quả hay không."],
+    ],
+  },
+  {
+    effect: "thanks",
+    label: "Hỏi đáp",
+    title: "Cảm ơn mọi người!",
+    summary: "Mình sẵn sàng trao đổi và trả lời câu hỏi.",
+    points: [],
+  },
 ] as const;
 
 type Slide = (typeof slides)[number];
@@ -97,18 +122,20 @@ function SlideContent(props: { slide: Slide; visible: number; demo: DemoSnapshot
           </svg>
         </Show>
       </div>
-      <ol class="presentation-points" aria-live={props.outgoing ? undefined : "polite"} aria-relevant="additions">
-        <For each={props.slide.points}>
-          {([title, description], step) => (
-            <Show when={props.visible > step()}>
-              <li hidden={props.slide.effect === "lift" && props.visible !== step() + 1}>
-                <h2>{title}</h2>
-                <p>{description}</p>
-              </li>
-            </Show>
-          )}
-        </For>
-      </ol>
+      <Show when={props.slide.points.length > 0}>
+        <ol class="presentation-points" aria-live={props.outgoing ? undefined : "polite"} aria-relevant="additions">
+          <For each={props.slide.points}>
+            {([title, description], step) => (
+              <Show when={props.visible > step()}>
+                <li hidden={props.slide.effect === "lift" && props.visible !== step() + 1}>
+                  <h2>{title}</h2>
+                  <p>{description}</p>
+                </li>
+              </Show>
+            )}
+          </For>
+        </ol>
+      </Show>
       <Show when={props.slide.effect === "lift" && props.visible > 0}>
         <PresentationDemo snapshot={props.demo} step={props.visible - 1} />
       </Show>
@@ -245,7 +272,7 @@ export function Presentation(props: { onClose: () => void }) {
       <footer class="presentation-footer">
         <div class="presentation-progress" aria-live="polite">
           <b>Slide {index() + 1}/{slides.length}</b>
-          <span>{visible()}/{slide().points.length} ý</span>
+          <Show when={slide().points.length > 0}><span>{visible()}/{slide().points.length} ý</span></Show>
         </div>
         <div class="presentation-actions">
           <button type="button" class="btn" onClick={previous} disabled={index() === 0 && visible() === 0}
