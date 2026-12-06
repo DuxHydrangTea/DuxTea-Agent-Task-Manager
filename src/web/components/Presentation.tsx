@@ -31,7 +31,7 @@ const slides = [
       ["Giao việc", "Người giao việc tạo task, mô tả đầu ra và thêm checklist."],
       ["Agent thực hiện", "Agent nhận task, cập nhật tiến độ và đính kèm kết quả."],
       ["Chờ duyệt", "Người phụ trách kiểm tra thay đổi và phản hồi ngay trên task."],
-      ["Hoàn tất", "Khi duyệt xong, thay đổi có nhánh đi qua bước Chờ merge."],
+      ["Hoàn tất", "Khi duyệt xong, thay đổi có nhánh đi qua bước Chờ Gộp."],
     ],
   },
   {

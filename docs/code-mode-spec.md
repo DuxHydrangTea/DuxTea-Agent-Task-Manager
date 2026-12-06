@@ -10,7 +10,7 @@ Hiện DuxTea dùng Bun và công bố các tool riêng lẻ qua `/mcp`. Thiết
 
 | Nhu cầu | Kết quả |
 | --- | --- |
-| Tóm tắt cột **Chờ merge** | Một script trả tổng số và vài task chờ lâu nhất. |
+| Tóm tắt cột **Chờ Gộp** | Một script trả tổng số và vài task chờ lâu nhất. |
 | Kiểm tra tiến độ | Một script kết hợp task, checklist, kế hoạch và hoạt động rồi trả các điểm cần chú ý. |
 | Cập nhật nhiều task | Agent tạo bản xem trước. Người điều phối duyệt danh sách thay đổi và DuxTea áp dụng cả gói trong một giao dịch. |
 | Nhận lại task được bàn giao | Agent gọi lệnh vòng đời. DuxTea xác minh worktree và quyền phiên theo workflow hiện hành. |
@@ -132,7 +132,7 @@ Workflow tay như tạo worktree và nhận phiên bàn giao dùng lệnh vòng 
 
 | ID | Kịch bản | Kết quả |
 | --- | --- | --- |
-| C01 | Tổng hợp task chờ merge bằng Code Mode và đối chiếu với MCP hiện tại | Số lượng, thứ tự và quyền lọc khớp. |
+| C01 | Tổng hợp task chờ gộp bằng Code Mode và đối chiếu với MCP hiện tại | Số lượng, thứ tự và quyền lọc khớp. |
 | C02 | Khám phá chức năng với hai mức quyền và SDK sai phiên bản | Chỉ hiện schema được cấp. Phiên bản sai có lỗi rõ ràng. |
 | C03 | Kết hợp vòng lặp, điều kiện và nhiều truy vấn có phân trang | Kết quả đúng và báo đúng số lời gọi. |
 | C04 | Truy cập task chỉ dành cho người dùng hoặc dữ liệu project khác | Broker lọc hoặc từ chối theo quyền, kể cả khi biết task ID. |

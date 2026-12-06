@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
+  PENDING_MERGE_LABEL,
   ROLE_CLOSED,
   ROLE_DONE,
   ROLE_PENDING_MERGE,
@@ -49,6 +50,11 @@ describe("column roles", () => {
           expect(oddMeta.columns[3].role).toBe(ROLE_PENDING_MERGE);
           expect(oddMeta.columns[4].role).toBe(ROLE_DONE);
           expect(db.project("custom").meta().columns.filter((c) => c.role === ROLE_PENDING_MERGE).map((c) => c.id)).toEqual(["merge"]);
+          // Legacy display label is migrated to "Chờ Gộp" while the role/status key stays unchanged.
+          expect(db.project("custom").meta().columns.find((c) => c.id === "merge")).toMatchObject({
+            name: PENDING_MERGE_LABEL,
+            role: ROLE_PENDING_MERGE,
+          });
         } finally {
           db.close();
         }

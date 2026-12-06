@@ -53,6 +53,6 @@ bun run scripts/benchmark-code-mode.ts
 
 Bài kiểm thử trình duyệt dùng Chrome hoặc Edge. Có thể đặt `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` để chỉ định binary Chromium.
 
-Trên Windows với Bun 1.4.0, benchmark trả về cùng 24 task Chờ merge theo đúng thứ tự. MCP cũ dùng một tool call và trả 1.501 byte JSON. Code Mode dùng một tool call với ba lời gọi broker phân trang và trả 746 byte JSON. Phép đo tính cả phần text và structured content trong kết quả tool.
+Trên Windows với Bun 1.4.0, benchmark trả về cùng 24 task Chờ Gộp theo đúng thứ tự. MCP cũ dùng một tool call và trả 1.501 byte JSON. Code Mode dùng một tool call với ba lời gọi broker phân trang và trả 746 byte JSON. Phép đo tính cả phần text và structured content trong kết quả tool.
 
 Đọc [spec Code Mode](code-mode-spec.md) để xem mô hình thực thi, quyền truy cập và phạm vi kiểm thử.

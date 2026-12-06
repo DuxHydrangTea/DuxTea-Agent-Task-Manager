@@ -15,6 +15,10 @@ export const PERM_NAMES: Record<string, string> = {
 export const ROLE_DONE = "done";
 export const ROLE_CLOSED = "closed";
 export const ROLE_PENDING_MERGE = "pending_merge";
+/** Display label for the pending-merge column (status key stays "pending_merge"). */
+export const PENDING_MERGE_LABEL = "Chờ Gộp";
+/** Previous display labels of the pending-merge column, used for migrations/lookups. */
+export const PENDING_MERGE_LEGACY_LABELS = ["chờ merge", "chờ gộp"];
 
 export const PLAN_STATUSES = [
   "draft",
@@ -51,7 +55,7 @@ export function closedColumn(id = ROLE_CLOSED): Column {
 }
 
 export function pendingMergeColumn(id = ROLE_PENDING_MERGE): Column {
-  return { id, name: "Chờ merge", color: "#d4a04a", role: ROLE_PENDING_MERGE };
+  return { id, name: PENDING_MERGE_LABEL, color: "#d4a04a", role: ROLE_PENDING_MERGE };
 }
 
 export function defaultColumns(): Column[] {
