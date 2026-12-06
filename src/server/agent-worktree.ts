@@ -46,7 +46,11 @@ function statIfPresent(file: string) {
   return lstatSync(file, { throwIfNoEntry: false });
 }
 
-async function limitedOutput(stream: ReadableStream<Uint8Array>, signal: AbortSignal): Promise<string> {
+type TestOutput = (channel: "stdout" | "stderr", text: string, complete: boolean) => void;
+
+async function limitedOutput(
+  stream: ReadableStream<Uint8Array>, signal: AbortSignal, onOutput: (text: string, complete: boolean) => void,
+): Promise<string> {
   const reader = stream.getReader();
   const cancel = () => { void reader.cancel().catch(() => {}); };
   const output = new TextDecoder();
@@ -63,12 +67,15 @@ async function limitedOutput(stream: ReadableStream<Uint8Array>, signal: AbortSi
         discarded = true;
         text = text.slice(-MAX_LOG);
       }
+      onOutput((discarded ? "[Earlier output truncated]\n" : "") + text, false);
     }
   } finally {
     signal.removeEventListener("abort", cancel);
     reader.releaseLock();
   }
-  return (discarded ? "[Earlier output truncated]\n" : "") + text + output.decode();
+  const result = (discarded ? "[Earlier output truncated]\n" : "") + text + output.decode();
+  onOutput(result, true);
+  return result;
 }
 
 export class AgentWorktree {
@@ -96,13 +103,17 @@ export class AgentWorktree {
     return this.optionalText("AGENTS.md").slice(0, 8000);
   }
 
+  testInvocation(): string | undefined {
+    return this.testCommand?.map((arg) => /\s/.test(arg) ? JSON.stringify(arg) : arg).join(" ");
+  }
+
   changedFiles(): string[] {
     const tracked = this.git(["diff", "HEAD", "--name-only", "--no-renames", "-z"]);
     const untracked = this.git(["ls-files", "--others", "--exclude-standard", "-z"]);
     return [...new Set([...tracked, ...untracked])].slice(0, 60);
   }
 
-  async call(name: string, args: unknown): Promise<unknown> {
+  async call(name: string, args: unknown, onTestOutput: TestOutput = () => {}): Promise<Record<string, unknown>> {
     this.signal.throwIfAborted();
     switch (name) {
       case "list_files": {
@@ -127,7 +138,7 @@ export class AgentWorktree {
       }
       case "run_tests":
         schemas.run_tests.parse(args);
-        return this.test();
+        return this.test(onTestOutput);
       default:
         throw new Error("Unknown tool.");
     }
@@ -233,7 +244,7 @@ export class AgentWorktree {
     this.passed = false;
   }
 
-  private async test() {
+  private async test(onOutput: TestOutput) {
     this.passed = false;
     if (!this.testCommand) {
       this.lastTest = "Không tìm thấy Bun và cấu hình kiểm thử tương thích trong worktree.";
@@ -244,10 +255,12 @@ export class AgentWorktree {
       cwd: this.root, env: this.env, stdin: "ignore", stdout: "pipe", stderr: "pipe", signal, killSignal: "SIGKILL",
     });
     const [exitCode, stdout, stderr] = await Promise.all([
-      proc.exited, limitedOutput(proc.stdout, signal), limitedOutput(proc.stderr, signal),
+      proc.exited,
+      limitedOutput(proc.stdout, signal, (text, complete) => onOutput("stdout", text, complete)),
+      limitedOutput(proc.stderr, signal, (text, complete) => onOutput("stderr", text, complete)),
     ]);
     this.passed = !signal.aborted && exitCode === 0;
     this.lastTest = this.testCommand.slice(2).join(" ") + (signal.aborted ? " · quá thời gian" : " · mã thoát " + exitCode);
-    return { test: this.lastTest, passed: this.passed, stdout, stderr };
+    return { test: this.lastTest, passed: this.passed, exitCode, timedOut: signal.aborted, stdout, stderr };
   }
 }

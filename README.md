@@ -52,7 +52,9 @@ LLM_APIKEY=
 LLM_MODEL_ID=deepseek-flash
 ~~~
 
-Agent dùng mô tả, checklist và bình luận trên thẻ để làm việc trong Git worktree của task. DuxTea gửi thông tin task và các đoạn mã agent đọc tới endpoint đã cấu hình. Agent chạy script test trong package.json hoặc Bun test đối với repo có file khóa Bun. Khi kiểm thử đạt, kết quả được ghi trên thẻ và task chuyển sang **Chờ duyệt**.
+Agent dùng mô tả, checklist và bình luận trên thẻ để làm việc trong Git worktree của task. DuxTea gửi thông tin task và các đoạn mã agent đọc tới endpoint đã cấu hình. Mở **Chi tiết phiên agent** ngay trong thẻ để theo dõi phản hồi, các lần gọi công cụ, lệnh kiểm thử và đầu ra khi chúng xuất hiện. Nhật ký của phiên gần nhất được giữ trong bộ nhớ backend với dung lượng giới hạn.
+
+Agent chạy script test trong package.json hoặc Bun test đối với repo có file khóa Bun. Khi kiểm thử đạt, kết quả được ghi trên thẻ và task chuyển sang **Chờ duyệt**.
 
 ## Kết nối MCP
 

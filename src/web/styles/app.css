@@ -2268,6 +2268,76 @@ input.toggle:checked::after {
   overflow-wrap: anywhere;
 }
 
+.task-agent-log {
+  margin-top: 10px;
+  border-top: 1px solid var(--border-soft);
+  padding-top: 8px;
+  font-size: 12px;
+  min-width: 0;
+}
+
+.task-agent-log summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.task-agent-log > summary {
+  font-weight: 700;
+}
+
+.task-agent-log-note {
+  margin: 8px 0 0;
+  color: var(--muted);
+}
+
+.task-agent-steps {
+  margin: 8px 0 0;
+  padding: 0 8px;
+  list-style: none;
+  max-height: min(42vh, 350px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--bg);
+  border: 1px solid var(--border-soft);
+  border-radius: 6px;
+}
+
+.task-agent-steps li {
+  padding: 8px 0;
+  overflow-wrap: anywhere;
+}
+
+.task-agent-steps li + li {
+  border-top: 1px solid var(--border-soft);
+}
+
+.task-agent-step-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 8px;
+}
+
+.task-agent-step-header span,
+.task-agent-console span {
+  color: var(--muted);
+}
+
+.task-agent-steps code {
+  display: block;
+  margin-top: 3px;
+}
+
+.task-agent-steps pre {
+  white-space: pre-wrap;
+  margin: 4px 0 0;
+  font: 11px/1.5 var(--mono, monospace);
+}
+
+.task-agent-console {
+  margin-top: 6px;
+}
+
 .git-lbl {
   font-size: 11px;
   font-weight: 600;

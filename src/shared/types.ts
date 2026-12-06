@@ -264,9 +264,25 @@ export interface SearchHit {
   snippet?: string;
 }
 
+export type AgentRunStep = {
+  id: number;
+  kind: "model" | "tool";
+  label: string;
+  state: "running" | "succeeded" | "failed";
+  input?: string;
+  command?: string;
+  output?: string;
+  stdout?: string;
+  stderr?: string;
+  exitCode?: number;
+};
+
 export interface AgentRun {
+  startedAt: number;
   state: "running" | "succeeded" | "failed";
   detail: string;
+  steps: AgentRunStep[];
+  omittedSteps: number;
 }
 
 export interface AgentTaskStatus {

@@ -1,16 +1,19 @@
 import type { Hono } from "hono";
+import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import { assertNoOpenSubtasks, finishAgentTask } from "../mcp/lifecycle";
 import { colByRole, colRole } from "../shared/constants";
-import type { AgentRun, AgentTaskStatus, Board, Task } from "../shared/types";
+import type { AgentRun, AgentRunStep, AgentTaskStatus, Board, Task } from "../shared/types";
 import type { TaskManagerDB } from "../store/db";
 import type { ProjectStore } from "../store/store";
 import { AgentWorktree, agentTools } from "./agent-worktree";
 
 const AGENT = "deepseek-agent";
 const RUN_MS = 5 * 60_000;
-const MAX_CALLS = 32;
 const MESSAGE_LIMIT = 12_000;
+const LOG_LIMIT = 6000;
+const LOG_STEPS = 40;
+const RETAINED_RUNS = 30;
 const permissions = ["edit", "move", "comment"];
 
 const toolCall = z.object({
@@ -47,7 +50,41 @@ function config() {
 type Config = ReturnType<typeof config>;
 
 function redact(text: string, key: string): string {
-  return text.replaceAll(key, "[đã ẩn]");
+  const escaped = JSON.stringify(key).slice(1, -1);
+  const safe = text.replaceAll(key, "[đã ẩn]");
+  return escaped === key ? safe : safe.replaceAll(escaped, "[đã ẩn]");
+}
+
+function logText(text: string, key: string, complete = true): string {
+  let safe = redact(text, key);
+  if (!complete) {
+    // A credential can arrive across two stdout chunks. Wait for the next
+    // chunk before displaying any suffix that could be the start of the key.
+    for (let size = Math.min(safe.length, key.length - 1); size > 0; size--) {
+      if (safe.endsWith(key.slice(0, size))) {
+        safe = safe.slice(0, -size);
+        break;
+      }
+    }
+  }
+  return safe.length > LOG_LIMIT ? "[Đã rút gọn]\n" + safe.slice(-LOG_LIMIT) : safe;
+}
+
+function addStep(run: AgentRun, step: Omit<AgentRunStep, "id">): AgentRunStep {
+  const entry = { id: run.omittedSteps + run.steps.length + 1, ...step };
+  run.steps.push(entry);
+  if (run.steps.length > LOG_STEPS) {
+    run.steps.shift();
+    run.omittedSteps++;
+  }
+  return entry;
+}
+
+function toolInput(args: unknown, key: string): string | undefined {
+  if (!args || typeof args !== "object") return;
+  const fields = Object.entries(args).filter(([field, value]) =>
+    ["path", "query", "filter", "start_line"].includes(field) && ["string", "number"].includes(typeof value));
+  if (fields.length) return logText(JSON.stringify(Object.fromEntries(fields)), key);
 }
 
 function taskContext(task: Task, instructions: string, key: string) {
@@ -95,13 +132,13 @@ function eligibility(store: ProjectStore, task: Task, board: Board) {
 
 async function execute(
   cfg: Config, task: Task, worktree: AgentWorktree, signal: AbortSignal, check: () => void, run: AgentRun,
+  publish: () => void,
 ) {
   const messages: unknown[] = [
     { role: "system", content: system },
     { role: "user", content: taskContext(task, worktree.instructions(), cfg.key) },
   ];
-  let count = 0;
-  while (count < MAX_CALLS) {
+  while (true) {
     check();
     let response: Response;
     try {
@@ -125,36 +162,105 @@ async function execute(
     if (!parsed.success) throw new Error("Phản hồi LLM không đúng định dạng Chat Completions.");
     const { message, finish_reason: reason } = parsed.data.choices[0]!;
     const calls = message.tool_calls ?? [];
+    if (message.content?.trim()) {
+      addStep(run, { kind: "model", label: "DeepSeek", state: "succeeded", output: logText(message.content, cfg.key) });
+      publish();
+    }
     if (!calls.length) {
       const summary = redact(message.content?.trim() ?? "", cfg.key).slice(0, 3500);
       if (reason === "length" || !summary) throw new Error("Mô hình chưa trả được bản tóm tắt.");
       return { summary, passed: worktree.passed, blocked: /^BLOCKED:/i.test(summary) };
     }
-    count += calls.length;
-    if (count > MAX_CALLS) break;
-    messages.push({ role: "assistant", content: message.content ?? null, tool_calls: calls });
+    messages.push({
+      role: "assistant", content: message.content == null ? null : redact(message.content, cfg.key), tool_calls: calls,
+    });
     for (const call of calls) {
       check();
-      run.detail = call.function.name === "run_tests" ? "Đang chạy kiểm thử…" : "Đang xử lý mã nguồn…";
-      let result: unknown;
+      const name = call.function.name;
+      const testing = name === "run_tests";
+      const invocation = testing ? worktree.testInvocation() : undefined;
+      run.detail = testing ? "Đang chạy kiểm thử…" : "Đang xử lý mã nguồn…";
+      const step = addStep(run, {
+        kind: "tool", label: logText(name, cfg.key), state: "running",
+        command: invocation && logText(invocation, cfg.key),
+      });
+      let result: Record<string, unknown>;
       try {
-        result = await worktree.call(call.function.name, JSON.parse(call.function.arguments));
+        const args: unknown = JSON.parse(call.function.arguments);
+        step.input = toolInput(args, cfg.key);
+        publish();
+        result = await worktree.call(name, args, (channel, output, complete) => {
+          step[channel] = logText(output, cfg.key, complete);
+          publish();
+        });
       } catch (error) {
         result = { error: error instanceof z.ZodError ? "Invalid tool arguments." : (error as Error).message };
       }
+      step.state = result.error || result.passed === false ? "failed" : "succeeded";
+      const output = testing ? result.error ?? (result.timedOut ? result.test : undefined) : JSON.stringify(result, null, 2);
+      if (typeof output === "string") step.output = logText(output, cfg.key);
+      if (typeof result.exitCode === "number") step.exitCode = result.exitCode;
+      publish();
       messages.push({
         role: "tool", tool_call_id: call.id, content: redact(JSON.stringify(result), cfg.key).slice(0, MESSAGE_LIMIT),
       });
     }
     run.detail = "Đang chờ DeepSeek…";
+    publish();
   }
-  throw new Error("Agent đã đạt giới hạn gọi công cụ của phiên.");
 }
 
 export function mountCodingAgent(app: Hono, db: TaskManagerDB): void {
   const runs = new Map<string, AgentRun>();
+  const listeners = new Map<string, Set<() => void>>();
+  const publish = (key: string) => listeners.get(key)?.forEach((listener) => listener());
   const keyOf = (store: ProjectStore, task: Task) => JSON.stringify([store.pid, task.id]);
   const route = "/api/p/:pid/tasks/:id/agent";
+
+  app.get(route + "/events", (c) => {
+    let key: string;
+    try {
+      const store = db.project(c.req.param("pid") ?? "");
+      key = keyOf(store, store.task(c.req.param("id") ?? ""));
+    } catch {
+      return c.json({ error: "Không tìm thấy dự án hoặc task." }, 404);
+    }
+    c.header("X-Accel-Buffering", "no");
+    return streamSSE(c, async (stream) => {
+      let change = Promise.withResolvers<void>();
+      let dirty = true;
+      const listener = () => { dirty = true; change.resolve(); };
+      const subscribers = listeners.get(key) ?? new Set<() => void>();
+      subscribers.add(listener);
+      listeners.set(key, subscribers);
+      const heartbeat = setInterval(() => change.resolve(), 15_000);
+      const abort = () => stream.abort();
+      stream.onAbort(() => change.resolve());
+      c.req.raw.signal.addEventListener("abort", abort, { once: true });
+      if (c.req.raw.signal.aborted) abort();
+      change.resolve();
+      try {
+        while (!stream.aborted) {
+          await change.promise;
+          if (stream.aborted) break;
+          change = Promise.withResolvers<void>();
+          if (!dirty) {
+            await stream.write(": ping\n\n");
+            continue;
+          }
+          dirty = false;
+          await stream.writeSSE({ data: JSON.stringify(runs.get(key) ?? null) });
+          // Coalesce bursts of subprocess output for this subscriber.
+          await stream.sleep(100);
+        }
+      } finally {
+        clearInterval(heartbeat);
+        c.req.raw.signal.removeEventListener("abort", abort);
+        subscribers.delete(listener);
+        if (!subscribers.size) listeners.delete(key);
+      }
+    });
+  });
 
   app.get(route, (c) => {
     c.header("Cache-Control", "no-store");
@@ -188,10 +294,18 @@ export function mountCodingAgent(app: Hono, db: TaskManagerDB): void {
       const started = store.startTask(AGENT, task.id, doing, undefined, true).task;
       const root = store.inspectHandoffWorktree(started).path;
       if (!root) throw new Error("Không xác định được đường dẫn worktree.");
-      const run: AgentRun = { state: "running", detail: "Đang chờ DeepSeek…" };
+      const run: AgentRun = { startedAt: Date.now(), state: "running", detail: "Đang chờ DeepSeek…", steps: [], omittedSteps: 0 };
+      runs.delete(key);
       runs.set(key, run);
-      void runTask(store, started, root, cfg, run);
-      // Serialize a snapshot because the worker updates the run while the client polls.
+      publish(key);
+      void runTask(store, started, root, cfg, run, () => publish(key)).finally(() => {
+        publish(key);
+        const completed = [...runs].filter(([, entry]) => entry.state !== "running");
+        for (const [expired] of completed.slice(0, -RETAINED_RUNS)) {
+          runs.delete(expired);
+          publish(expired);
+        }
+      });
       return c.json<AgentTaskStatus>({ run: { ...run } }, 202);
     } catch (error) {
       return c.json({ error: (error as Error).message }, 400);
@@ -199,7 +313,9 @@ export function mountCodingAgent(app: Hono, db: TaskManagerDB): void {
   });
 }
 
-async function runTask(store: ProjectStore, task: Task, root: string, cfg: Config, run: AgentRun) {
+async function runTask(
+  store: ProjectStore, task: Task, root: string, cfg: Config, run: AgentRun, publish: () => void,
+) {
   const signal = AbortSignal.timeout(RUN_MS);
   let worktree: AgentWorktree | undefined;
   function check() {
@@ -223,7 +339,7 @@ async function runTask(store: ProjectStore, task: Task, root: string, cfg: Confi
 
   try {
     worktree = new AgentWorktree(root, signal);
-    const result = await execute(cfg, task, worktree, signal, check, run);
+    const result = await execute(cfg, task, worktree, signal, check, run, publish);
     check();
     if (result.blocked || !result.passed) {
       throw new Error(result.summary + (result.passed ? "" : "\n\nChưa có lượt kiểm thử đạt sau lần sửa cuối."));
