@@ -62,7 +62,7 @@ const SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS project_chat_turns (
     id INTEGER PRIMARY KEY, project TEXT NOT NULL, request_id TEXT NOT NULL,
     message TEXT NOT NULL, reply TEXT NOT NULL DEFAULT '', error TEXT NOT NULL DEFAULT '',
-    created_tasks TEXT NOT NULL DEFAULT '[]', created INTEGER NOT NULL, deadline INTEGER NOT NULL,
+    created_tasks TEXT NOT NULL DEFAULT '[]', proposals TEXT NOT NULL DEFAULT '[]', created INTEGER NOT NULL, deadline INTEGER NOT NULL,
     state TEXT NOT NULL CHECK (state IN ('pending','complete','failed')), attempt TEXT NOT NULL,
     UNIQUE(project,request_id))`,
   `CREATE INDEX IF NOT EXISTS project_chat_history ON project_chat_turns(project,id)`,
@@ -137,6 +137,10 @@ export class TaskManagerDB {
     const addTaskCol = (col: string, ddl: string) => `ALTER TABLE tasks ADD COLUMN ${col} ${ddl}`;
     const addCommentCol = (col: string, ddl: string) => `ALTER TABLE comments ADD COLUMN ${col} ${ddl}`;
     const steps: Array<{ probe: string; alters: string[] }> = [
+      {
+        probe: `SELECT proposals FROM project_chat_turns LIMIT 0`,
+        alters: [`ALTER TABLE project_chat_turns ADD COLUMN proposals TEXT NOT NULL DEFAULT '[]'`],
+      },
       {
         probe: `SELECT role FROM columns LIMIT 0`,
         alters: [`ALTER TABLE columns ADD COLUMN role TEXT NOT NULL DEFAULT ''`],

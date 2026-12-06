@@ -7,7 +7,7 @@ import { createApp } from "../src/server/app";
 import type { ProjectChatPage, ProjectChatTurn } from "../src/shared/types";
 import { TaskManagerDB } from "../src/store/db";
 
-test("project chat persists conversations and creates detailed tasks once in the current project", async () => {
+test("project chat persists proposals and creates detailed tasks once, only after approval", async () => {
   const directory = mkdtempSync(path.join(os.tmpdir(), "duxtea-chat-"));
   const file = path.join(directory, "board.db");
   let db = TaskManagerDB.open(file, "tester");
@@ -41,7 +41,7 @@ test("project chat persists conversations and creates detailed tasks once in the
       }
       return response({ tool_calls: [{
         type: "function", id: "create", function: {
-          name: "create_tasks",
+          name: "propose_tasks",
           arguments: JSON.stringify({ tasks: [{
             title: "Thêm bộ lọc người phụ trách",
             description: "Đặt bộ lọc cạnh thanh tìm kiếm.",
@@ -66,6 +66,9 @@ test("project chat persists conversations and creates detailed tasks once in the
       });
     }
     const history = async (project: string) => await (await app.request(url(project))).json() as ProjectChatPage;
+    const approve = (project: string, requestId: string) => app.request(url(project) + "/" + requestId + "/approve", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+    });
     async function settled(project: string): Promise<ProjectChatTurn> {
       for (let i = 0; i < 160; i++) {
         const latest = (await history(project)).turns.at(-1);
@@ -87,7 +90,14 @@ test("project chat persists conversations and creates detailed tasks once in the
     const createId = randomUUID();
     const request = "Tạo task cho bộ lọc theo người phụ trách";
     expect((await send(alpha, request, createId)).status).toBe(202);
-    const created = await settled(alpha);
+    const proposed = await settled(alpha);
+    expect(proposed.proposals).toHaveLength(1);
+    expect(proposed.tasks).toHaveLength(0);
+    expect(db.project(alpha).tasks()).toHaveLength(0);
+    expect((await approve(beta, createId)).status).toBe(409);
+    const approved = await approve(alpha, createId);
+    expect(approved.status).toBe(200);
+    const created = await approved.json() as ProjectChatTurn;
     expect(created.state).toBe("complete");
     expect(created.tasks).toHaveLength(1);
     const card = db.project(alpha).task(created.tasks[0]!.id);
@@ -99,6 +109,7 @@ test("project chat persists conversations and creates detailed tasks once in the
     expect(requests[1]?.messages.some((msg) => msg.content === "Bạn muốn lọc theo người hay nhãn?")).toBeTrue();
     expect(requests[2]?.tool_choice).toBe("none");
     expect((await send(alpha, request, createId)).status).toBe(200);
+    expect(await (await approve(alpha, createId)).json()).toEqual(created);
     expect((await send(alpha, "Nội dung khác", createId)).status).toBe(409);
     expect(db.project(alpha).tasks()).toHaveLength(1);
 
@@ -117,16 +128,20 @@ test("project chat persists conversations and creates detailed tasks once in the
     expect((await send(alpha, interrupted, interruptedId)).status).toBe(202);
     const afterTool = await settled(alpha);
     expect(afterTool.state).toBe("failed");
-    expect(afterTool.tasks).toHaveLength(1);
+    expect(afterTool.proposals).toHaveLength(1);
+    expect(afterTool.tasks).toHaveLength(0);
     expect(afterTool.error).toContain("503");
     const beforeReplay = requests.length;
     expect((await send(alpha, interrupted, interruptedId)).status).toBe(200);
     expect(requests).toHaveLength(beforeReplay);
-    expect(db.project(alpha).tasks()).toHaveLength(2);
+    expect(db.project(alpha).tasks()).toHaveLength(1);
 
     db.close();
     db = TaskManagerDB.open(file, "tester");
     app = createApp(db);
+    expect((await history(alpha)).turns.at(-1)?.proposals).toHaveLength(1);
+    expect((await approve(alpha, interruptedId)).status).toBe(200);
+    expect(db.project(alpha).tasks()).toHaveLength(2);
     expect((await history(alpha)).turns.map((turn) => turn.tasks.length)).toEqual([0, 1, 0, 1]);
     expect((await history(beta)).turns.map((turn) => turn.message)).toEqual(["Nội dung riêng của dự án B"]);
     db.removeProject(beta);

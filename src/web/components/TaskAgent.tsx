@@ -3,7 +3,7 @@ import { createStore, reconcile } from "solid-js/store";
 import type { AgentRun, AgentTaskStatus, Task } from "../../shared/types";
 import { boardState, loadBoard, postJson, projId } from "../state/board";
 
-const stepStatus = { running: "Đang chạy", succeeded: "Hoàn tất", failed: "Lỗi" };
+const stepStatus = { running: "Đang chạy", succeeded: "Hoàn tất", failed: "Lỗi", stopped: "Đã dừng" };
 
 export function TaskAgent(props: { task: Task }) {
   const unavailableStatus = "Không đọc được trạng thái agent.";
@@ -21,6 +21,7 @@ export function TaskAgent(props: { task: Task }) {
     },
   );
   const [starting, setStarting] = createSignal(false);
+  const [stopping, setStopping] = createSignal(false);
   const [error, setError] = createSignal("");
   const [reconnecting, setReconnecting] = createSignal(false);
   const [live, setLive] = createStore<{ run?: AgentRun | null }>({});
@@ -40,6 +41,7 @@ export function TaskAgent(props: { task: Task }) {
   function showRun(next: AgentRun | null) {
     const previous = live.run;
     if (next && previous && next.startedAt < previous.startedAt) return;
+    if (next?.startedAt === previous?.startedAt && previous && previous.state !== "running" && next?.state === "running") return;
     if (previous?.startedAt !== next?.startedAt) {
       following = true;
       setLive("run", next);
@@ -74,14 +76,33 @@ export function TaskAgent(props: { task: Task }) {
     }
   }
 
+  async function stop(startedAt: number) {
+    setStopping(true);
+    setError("");
+    try {
+      const updated = await postJson<AgentTaskStatus>(url() + "/stop", { startedAt });
+      if (updated.run) showRun(updated.run);
+    } catch (failure) {
+      setError((failure as Error).message);
+    } finally {
+      setStopping(false);
+    }
+  }
+
   return (
     <div>
       <div class="task-agent">
         <button class="btn" type="button"
           disabled={!current() || running() || Boolean(current()?.unavailable)}
           onClick={() => void start()}>
-          {running() ? "Agent đang chạy…" : "Chạy agent"}
+          {running() ? "Agent đang chạy…" : run()?.state === "stopped" ? "Tiếp tục" : "Chạy agent"}
         </button>
+        <Show when={run()?.state === "running"}>
+          <button class="ctl" type="button" disabled={stopping() || run()?.detail === "Đang dừng phiên…"}
+            onClick={() => void stop(run()!.startedAt)}>
+            {stopping() || run()?.detail === "Đang dừng phiên…" ? "Đang dừng…" : "Dừng"}
+          </button>
+        </Show>
         <Show when={detail()}>
           <span role="status">{detail()}</span>
         </Show>

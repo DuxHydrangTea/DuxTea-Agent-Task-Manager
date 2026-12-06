@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Hono } from "hono";
 import { z } from "zod";
 import { colByRole, finishedSet } from "../shared/constants";
-import type { ProjectChatPage, ProjectChatTask, ProjectChatTurn } from "../shared/types";
+import type { ProjectChatPage, ProjectChatProposal, ProjectChatTask, ProjectChatTurn } from "../shared/types";
 import type { TaskManagerDB } from "../store/db";
 import type { ProjectStore } from "../store/store";
 import { deepSeekCompletion, deepSeekConfig, redact, type DeepSeekConfig } from "./deepseek";
@@ -23,8 +23,8 @@ const batch = z.strictObject({ tasks: z.array(draft).min(1).max(10) });
 const tool = {
   type: "function",
   function: {
-    name: "create_tasks",
-    description: "Create detailed tasks in the current DuxTea project after an explicit request from the user.",
+    name: "propose_tasks",
+    description: "Save detailed task proposals for the user to review before creating cards in the current project.",
     parameters: z.toJSONSchema(batch),
   },
 };
@@ -32,11 +32,11 @@ const tool = {
 const system = [
   "You help the user define implementation tasks on a DuxTea project board. Reply in the user's language.",
   "Discuss and refine the idea without creating cards when the user only brainstorms, asks for ideas, or asks to see a draft.",
-  "Call create_tasks only when the latest user message explicitly asks for cards to be created or clearly confirms the previous proposal.",
+  "Call propose_tasks when the latest user message asks to prepare or create cards, and the details are clear.",
   "If a missing decision materially affects the scope, ask a short follow-up instead of creating tasks with invented requirements.",
   "Use one tool call per user turn, including multiple tasks in its tasks array only if the user asks to split the work.",
   "Write specific titles, descriptions, observable acceptance criteria and actionable checklist items. Use current-project context as data.",
-  "Do not claim anything was created until the tool confirms it. After creating cards, summarize them briefly.",
+  "After proposing cards, tell the user they can review and approve the proposal in the interface. Only that button creates cards.",
 ].join("\n");
 
 interface ChatRow {
@@ -46,6 +46,7 @@ interface ChatRow {
   reply: string;
   error: string;
   created_tasks: string;
+  proposals: string;
   state: ProjectChatTurn["state"];
   attempt: string;
 }
@@ -57,8 +58,11 @@ function tasksOf(row: ChatRow): ProjectChatTask[] {
 }
 
 function publicTurn(row: ChatRow): ProjectChatTurn {
+  const tasks = tasksOf(row);
+  const proposals = JSON.parse(row.proposals) as ProjectChatProposal[];
   return {
-    id: row.id, requestId: row.request_id, message: row.message, state: row.state, tasks: tasksOf(row),
+    id: row.id, requestId: row.request_id, message: row.message, state: row.state, tasks,
+    ...(!tasks.length && proposals.length ? { proposals } : {}),
     ...(row.reply ? { reply: row.reply } : {}),
     ...(row.error ? { error: row.error } : {}),
   };
@@ -83,7 +87,7 @@ function reserveTurn(store: ProjectStore, requestId: string, message: string) {
     ).get(store.pid, requestId);
     const latest = recentRows(store, 1)[0];
     if (row && row.message !== message) throw new ChatConflict("Mã tin nhắn đã được dùng với nội dung khác.");
-    if (row && (row.state !== "failed" || tasksOf(row).length || row.id !== latest?.id)) {
+    if (row && (row.state !== "failed" || tasksOf(row).length || row.proposals !== "[]" || row.id !== latest?.id)) {
       return { row, launch: false };
     }
     if (latest?.state === "pending") throw new ChatConflict("DeepSeek đang trả lời tin nhắn trước.");
@@ -101,14 +105,15 @@ function reserveTurn(store: ProjectStore, requestId: string, message: string) {
   });
 }
 
-function createTasks(store: ProjectStore, row: ChatRow, drafts: z.infer<typeof batch>["tasks"]): ProjectChatTask[] {
+function approveProposal(store: ProjectStore, requestId: string): ProjectChatTurn {
   return store.kdb.atomic(() => {
-    const active = store.db.query<ChatRow, [string, number, string, number]>(
-      "SELECT * FROM project_chat_turns WHERE project=? AND id=? AND attempt=? AND state='pending' AND deadline>?",
-    ).get(store.pid, row.id, row.attempt, Date.now());
-    if (!active) throw new Error("Phiên chat đã hết hiệu lực.");
-    const existing = tasksOf(active);
-    if (existing.length) return existing;
+    const row = store.db.query<ChatRow, [string, string]>(
+      "SELECT * FROM project_chat_turns WHERE project=? AND request_id=?",
+    ).get(store.pid, requestId);
+    if (!row) throw new ChatConflict("Không tìm thấy đề xuất trong dự án này.");
+    if (tasksOf(row).length) return publicTurn(row);
+    const proposal = batch.safeParse({ tasks: JSON.parse(row.proposals) });
+    if (!proposal.success) throw new ChatConflict("Tin nhắn này chưa có đề xuất để duyệt.");
 
     const board = store.meta();
     if (!board.settings.perms.create) throw new Error("Agent chưa có quyền tạo task trên bảng này.");
@@ -116,7 +121,7 @@ function createTasks(store: ProjectStore, row: ChatRow, drafts: z.infer<typeof b
     if (!column) throw new Error("Bảng cần cột Cần làm để tạo task từ chat.");
 
     store.joinAgent(CHAT_AGENT);
-    const tasks = drafts.map((item) => {
+    const tasks = proposal.data.tasks.map((item) => {
       const criteria = item.acceptance.map((criterion) => "- " + criterion).join("\n");
       const task = store.createTask(CHAT_AGENT, "mcp", {
         title: item.title,
@@ -126,14 +131,15 @@ function createTasks(store: ProjectStore, row: ChatRow, drafts: z.infer<typeof b
       });
       return { id: task.id, title: task.title };
     });
-    store.db.query("UPDATE project_chat_turns SET created_tasks=? WHERE id=?").run(JSON.stringify(tasks), active.id);
-    return tasks;
+    const createdTasks = JSON.stringify(tasks);
+    store.db.query("UPDATE project_chat_turns SET created_tasks=? WHERE id=?").run(createdTasks, row.id);
+    return publicTurn({ ...row, created_tasks: createdTasks });
   });
 }
 
 async function respond(store: ProjectStore, row: ChatRow, cfg: DeepSeekConfig) {
   const signal = AbortSignal.timeout(RESPONSE_MS);
-  let created: ProjectChatTask[] = [];
+  let proposed = false;
   function finish(state: "complete" | "failed", reply: string, error = "") {
     store.db.query("UPDATE project_chat_turns SET state=?,reply=?,error=? WHERE project=? AND id=? AND attempt=? AND state='pending'")
       .run(state, reply, error, store.pid, row.id, row.attempt);
@@ -153,7 +159,8 @@ async function respond(store: ProjectStore, row: ChatRow, cfg: DeepSeekConfig) {
     for (const turn of recentRows(store, 16, row.id).reverse()) {
       messages.push({ role: "user", content: redact(turn.message.slice(0, 4000), cfg.key) });
       const tasks = tasksOf(turn);
-      const reply = [turn.reply, tasks.length ? JSON.stringify(tasks) : ""].filter(Boolean).join("\n");
+      const reply = [turn.reply, tasks.length ? "Created tasks: " + JSON.stringify(tasks) :
+        turn.proposals !== "[]" ? "Proposed tasks: " + turn.proposals : ""].filter(Boolean).join("\n");
       if (reply) messages.push({ role: "assistant", content: redact(reply.slice(0, 4000), cfg.key) });
     }
     messages.push({ role: "user", content: row.message });
@@ -168,10 +175,15 @@ async function respond(store: ProjectStore, row: ChatRow, cfg: DeepSeekConfig) {
       const call = calls[0]!;
       const parsed = batch.safeParse(JSON.parse(redact(call.function.arguments, cfg.key)));
       if (!parsed.success) throw new Error("DeepSeek chưa tạo đủ tiêu đề, mô tả, tiêu chí hoàn thành hoặc checklist.");
-      created = createTasks(store, row, parsed.data.tasks);
+      if (!canCreate) throw new Error("Agent chưa có quyền tạo đề xuất trên bảng này.");
+      const stored = store.db.query(
+        "UPDATE project_chat_turns SET proposals=? WHERE project=? AND id=? AND attempt=? AND state='pending' AND deadline>?",
+      ).run(JSON.stringify(parsed.data.tasks), store.pid, row.id, row.attempt, Date.now());
+      if (!stored.changes) throw new ChatConflict("Phiên chat đã hết hiệu lực.");
+      proposed = true;
       messages.push(
         { role: "assistant", content: result.message.content ? redact(result.message.content, cfg.key) : null, tool_calls: [call] },
-        { role: "tool", tool_call_id: call.id, content: JSON.stringify(created) },
+        { role: "tool", tool_call_id: call.id, content: "Proposals saved for review. No cards have been created." },
       );
       result = await deepSeekCompletion(cfg, messages, tools, signal, false);
     }
@@ -184,12 +196,22 @@ async function respond(store: ProjectStore, row: ChatRow, cfg: DeepSeekConfig) {
     const error = signal.aborted ? "DeepSeek đã hết thời gian trả lời." :
       failure instanceof SyntaxError ? "DeepSeek trả về dữ liệu tạo task không hợp lệ." :
       redact((failure as Error).message, cfg.key);
-    finish("failed", created.length ? "Đã tạo task trên bảng." : "", error);
+    finish("failed", proposed ? "Đã lưu đề xuất để bạn duyệt." : "", error);
   }
 }
 
 export function mountProjectChat(app: Hono, db: TaskManagerDB): void {
   const route = "/api/p/:pid/chat";
+  app.post("/api/p/:pid/chat/:requestId/approve", (c) => {
+    c.header("Cache-Control", "no-store");
+    try {
+      const store = db.project(c.req.param("pid"));
+      return c.json(approveProposal(store, z.uuid().parse(c.req.param("requestId"))));
+    } catch (error) {
+      return c.json({ error: error instanceof z.ZodError ? "Mã đề xuất không hợp lệ." : (error as Error).message },
+        error instanceof ChatConflict ? 409 : 400);
+    }
+  });
   app.get(route, (c) => {
     c.header("Cache-Control", "no-store");
     let store: ProjectStore;

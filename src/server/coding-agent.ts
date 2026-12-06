@@ -7,7 +7,9 @@ import type { AgentRun, AgentRunStep, AgentTaskStatus, Board, Task } from "../sh
 import type { TaskManagerDB } from "../store/db";
 import type { ProjectStore } from "../store/store";
 import { AgentWorktree, agentTools } from "./agent-worktree";
+import { podmanTestRunner, type AgentTestRunner } from "./agent-test-sandbox";
 import { deepSeekCompletion, deepSeekConfig, redact, type DeepSeekConfig } from "./deepseek";
+import { readJsonBody } from "./middleware";
 
 const AGENT = "deepseek-agent";
 const MESSAGE_LIMIT = 12_000;
@@ -15,6 +17,25 @@ const LOG_LIMIT = 6000;
 const LOG_STEPS = 40;
 const RETAINED_RUNS = 30;
 const permissions = ["edit", "move", "comment"];
+
+class AgentPaused extends Error {}
+
+interface Execution {
+  controller: AbortController;
+  root: string;
+  branch?: string;
+  baseline?: string;
+}
+
+function budget() {
+  const calls = Number(process.env.DUXTEA_AGENT_MAX_TOOL_CALLS || 256);
+  const minutes = Number(process.env.DUXTEA_AGENT_MAX_MINUTES || 0);
+  if (!Number.isInteger(calls) || calls < 1 || calls > 10_000 ||
+    !Number.isFinite(minutes) || minutes < 0 || minutes > 1440) {
+    throw new Error("Cấu hình ngân sách phiên agent không hợp lệ.");
+  }
+  return { calls, minutes };
+}
 
 function logText(text: string, key: string, complete = true): string {
   let safe = redact(text, key);
@@ -48,7 +69,7 @@ function toolInput(args: unknown, key: string): string | undefined {
   if (fields.length) return logText(JSON.stringify(Object.fromEntries(fields)), key);
 }
 
-function taskContext(task: Task, instructions: string, key: string) {
+function taskContext(task: Task, instructions: string, key: string, resume?: string) {
   return redact(JSON.stringify({
     task: task.id,
     title: task.title.slice(0, 500),
@@ -58,6 +79,7 @@ function taskContext(task: Task, instructions: string, key: string) {
       .map(({ who, text }) => ({ author: who, text: text.slice(0, 1200) })),
     approvedPlan: task.planStatus === "approved" && task.planFormat !== "html" ? task.plan?.slice(0, 8000) : undefined,
     repositoryInstructions: instructions,
+    previousRun: resume?.slice(0, 1800),
   }), key);
 }
 
@@ -93,15 +115,16 @@ function eligibility(store: ProjectStore, task: Task, board: Board) {
 
 async function execute(
   cfg: DeepSeekConfig, task: Task, worktree: AgentWorktree, check: () => void, run: AgentRun,
-  publish: () => void,
+  publish: () => void, signal: AbortSignal, maxCalls: number, resume?: string,
 ) {
   const messages: unknown[] = [
     { role: "system", content: system },
-    { role: "user", content: taskContext(task, worktree.instructions(), cfg.key) },
+    { role: "user", content: taskContext(task, worktree.instructions(), cfg.key, resume) },
   ];
+  let usedCalls = 0;
   while (true) {
     check();
-    const { message, finish_reason: reason } = await deepSeekCompletion(cfg, messages, agentTools);
+    const { message, finish_reason: reason } = await deepSeekCompletion(cfg, messages, agentTools, signal);
     const calls = message.tool_calls ?? [];
     if (message.content?.trim()) {
       addStep(run, { kind: "model", label: "DeepSeek", state: "succeeded", output: logText(message.content, cfg.key) });
@@ -110,8 +133,12 @@ async function execute(
     if (!calls.length) {
       const summary = redact(message.content?.trim() ?? "", cfg.key).slice(0, 3500);
       if (reason === "length" || !summary) throw new Error("Mô hình chưa trả được bản tóm tắt.");
-      return { summary, passed: worktree.passed, blocked: /^BLOCKED:/i.test(summary) };
+      return { summary, blocked: /^BLOCKED:/i.test(summary) };
     }
+    if (usedCalls + calls.length > maxCalls) {
+      throw new AgentPaused("Đã dùng hết ngân sách gọi công cụ. Có thể tiếp tục trong worktree hiện tại.");
+    }
+    usedCalls += calls.length;
     messages.push({
       role: "assistant", content: message.content == null ? null : redact(message.content, cfg.key), tool_calls: calls,
     });
@@ -137,6 +164,11 @@ async function execute(
       } catch (error) {
         result = { error: error instanceof z.ZodError ? "Invalid tool arguments." : (error as Error).message };
       }
+      if (signal.aborted) {
+        step.state = "stopped";
+        publish();
+        signal.throwIfAborted();
+      }
       step.state = result.error || result.passed === false ? "failed" : "succeeded";
       const output = testing ? result.error ?? (result.timedOut ? result.test : undefined) : JSON.stringify(result, null, 2);
       if (typeof output === "string") step.output = logText(output, cfg.key);
@@ -151,12 +183,32 @@ async function execute(
   }
 }
 
-export function mountCodingAgent(app: Hono, db: TaskManagerDB): void {
+export function mountCodingAgent(app: Hono, db: TaskManagerDB, runner: AgentTestRunner = podmanTestRunner): void {
   const runs = new Map<string, AgentRun>();
+  const executions = new WeakMap<AgentRun, Execution>();
   const listeners = new Map<string, Set<() => void>>();
   const publish = (key: string) => listeners.get(key)?.forEach((listener) => listener());
   const keyOf = (store: ProjectStore, task: Task) => JSON.stringify([store.pid, task.id]);
   const route = "/api/p/:pid/tasks/:id/agent";
+
+  app.post("/api/p/:pid/tasks/:id/agent/stop", async (c) => {
+    try {
+      const store = db.project(c.req.param("pid"));
+      const key = keyOf(store, store.task(c.req.param("id")));
+      const input = z.object({ startedAt: z.number().int() }).parse(await readJsonBody(c.req.raw, 1024));
+      const run = runs.get(key);
+      if (!run || run.startedAt !== input.startedAt) return c.json({ error: "Phiên agent đã thay đổi." }, 409);
+      const execution = executions.get(run);
+      if (run.state === "running" && execution && !execution.controller.signal.aborted) {
+        run.detail = "Đang dừng phiên…";
+        execution.controller.abort(new AgentPaused("Đã dừng theo yêu cầu. Có thể tiếp tục trong worktree hiện tại."));
+        publish(key);
+      }
+      return c.json<AgentTaskStatus>({ run }, run.state === "running" ? 202 : 200);
+    } catch {
+      return c.json({ error: "Không tìm thấy task hoặc yêu cầu dừng không hợp lệ." }, 400);
+    }
+  });
 
   app.get(route + "/events", (c) => {
     let key: string;
@@ -228,18 +280,30 @@ export function mountCodingAgent(app: Hono, db: TaskManagerDB): void {
       const store = db.project(c.req.param("pid"));
       const task = store.task(c.req.param("id"));
       const key = keyOf(store, task);
-      if (runs.get(key)?.state === "running") return c.json({ error: "Agent đang chạy cho task này." }, 409);
+      const previous = runs.get(key);
+      if (previous?.state === "running") return c.json({ error: "Agent đang chạy cho task này." }, 409);
       const cfg = deepSeekConfig();
+      const limits = budget();
       const doing = eligibility(store, task, store.meta());
       store.joinAgent(AGENT);
       const started = store.startTask(AGENT, task.id, doing, undefined, true).task;
       const root = store.inspectHandoffWorktree(started).path;
       if (!root) throw new Error("Không xác định được đường dẫn worktree.");
       const run: AgentRun = { startedAt: Date.now(), state: "running", detail: "Đang chờ DeepSeek…", steps: [], omittedSteps: 0 };
+      const prior = previous?.state === "stopped" ? executions.get(previous) : undefined;
+      const execution = {
+        root, branch: started.branch, controller: new AbortController(),
+        baseline: prior?.root === root && prior.branch === started.branch ? prior.baseline : undefined,
+      };
+      executions.set(run, execution);
       runs.delete(key);
       runs.set(key, run);
       publish(key);
-      void runTask(store, started, root, cfg, run, () => publish(key)).finally(() => {
+      const timer = limits.minutes ? setTimeout(() => execution.controller.abort(
+        new AgentPaused("Đã hết thời gian phiên. Có thể tiếp tục trong worktree hiện tại."),
+      ), limits.minutes * 60_000) : undefined;
+      void runTask(store, started, cfg, run, execution, runner, limits.calls, () => publish(key), prior ? previous?.detail : undefined).finally(() => {
+        clearTimeout(timer);
         publish(key);
         const completed = [...runs].filter(([, entry]) => entry.state !== "running");
         for (const [expired] of completed.slice(0, -RETAINED_RUNS)) {
@@ -255,10 +319,13 @@ export function mountCodingAgent(app: Hono, db: TaskManagerDB): void {
 }
 
 async function runTask(
-  store: ProjectStore, task: Task, root: string, cfg: DeepSeekConfig, run: AgentRun, publish: () => void,
+  store: ProjectStore, task: Task, cfg: DeepSeekConfig, run: AgentRun, execution: Execution,
+  runner: AgentTestRunner, maxCalls: number, publish: () => void, resume?: string,
 ) {
+  const { root, controller: { signal } } = execution;
   let worktree: AgentWorktree | undefined;
   function check() {
+    signal.throwIfAborted();
     const current = store.task(task.id);
     const doing = eligibility(store, current, store.meta());
     if (current.assignee !== AGENT || current.column !== doing || current.worktree !== task.worktree ||
@@ -277,14 +344,26 @@ async function runTask(
   }
 
   try {
-    worktree = new AgentWorktree(root);
-    const result = await execute(cfg, task, worktree, check, run, publish);
+    worktree = new AgentWorktree(root, signal, runner);
+    execution.baseline ??= worktree.fingerprint();
+    const result = await execute(cfg, task, worktree, check, run, publish, signal, maxCalls, resume);
     check();
-    if (result.blocked || !result.passed) {
-      throw new Error(result.summary + (result.passed ? "" : "\n\nChưa có lượt kiểm thử đạt sau lần sửa cuối."));
+    const finalFingerprint = worktree.fingerprint();
+    const passed = worktree.testedFingerprint === finalFingerprint;
+    if (result.blocked || !passed) {
+      throw new Error(result.summary + (passed ? "" : "\n\nChưa có lượt kiểm thử đạt trên phiên bản mã hiện tại."));
+    }
+    const files = worktree.changedFiles();
+    if (finalFingerprint === execution.baseline || !files.length) {
+      run.state = "needs_review";
+      run.detail = "Test đạt nhưng phiên agent không có thay đổi mã cần bàn giao.";
+      store.addComment(AGENT, "mcp", {
+        id: task.id, text: report("DeepSeek đã xác minh", run.detail + "\n\n" + result.summary, files),
+      });
+      return;
     }
     const board = store.meta();
-    const summary = report("DeepSeek đã chạy xong", result.summary, worktree.changedFiles());
+    const summary = report("DeepSeek đã chạy xong", result.summary, files);
     store.kdb.atomic(() => {
       finishAgentTask(store, AGENT, board, task.id, { id: task.id, summary }, (snapshot, id, ...required) =>
         checkPermissions(snapshot, store, id, required), (id) => id);
@@ -292,8 +371,9 @@ async function runTask(
     run.state = "succeeded";
     run.detail = "Đã kiểm thử và chuyển sang Chờ duyệt.";
   } catch (error) {
-    run.state = "failed";
-    run.detail = redact((error as Error).message, cfg.key);
+    const reason = signal.aborted ? signal.reason : error;
+    run.state = reason instanceof AgentPaused ? "stopped" : "failed";
+    run.detail = redact((reason as Error).message, cfg.key);
     try {
       if (store.task(task.id).assignee !== AGENT || !store.meta().settings.perms.comment) return;
       let files: string[] = [];
@@ -302,7 +382,9 @@ async function runTask(
       } catch {
         // The worktree may have disappeared. Still record the failure on the task.
       }
-      store.addComment(AGENT, "mcp", { id: task.id, text: report("DeepSeek cần kiểm tra", run.detail, files) });
+      store.addComment(AGENT, "mcp", {
+        id: task.id, text: report(run.state === "stopped" ? "Đã dừng DeepSeek" : "DeepSeek cần kiểm tra", run.detail, files),
+      });
     } catch {
       // The task may have been removed or entered handoff during the run.
     }

@@ -24,6 +24,7 @@ import { GitPushError, previewBasePush, pushBaseBranch } from "../store/git-push
 import { HandoffError, handoffErrorStatus } from "../store/handoffs";
 import { serveStaticAsset } from "./assets";
 import { mountCodingAgent } from "./coding-agent";
+import type { AgentTestRunner } from "./agent-test-sandbox";
 import { localOnly, readJsonBody } from "./middleware";
 import { mountProjectChat } from "./project-chat";
 import { SSEHub } from "./sse";
@@ -120,6 +121,7 @@ export interface AppOptions {
   defaultProject?: string;
   version?: string;
   baseURL?: string;
+  agentTestRunner?: AgentTestRunner;
 }
 
 /** Creates the Hono application instance with core HTTP routes, SSE, and MCP. */
@@ -140,7 +142,7 @@ export function createApp(db?: TaskManagerDB, options: AppOptions = {}): Hono {
   mountCodeMode(app, codeMode);
   const hub = new SSEHub();
   db.notify = (project, event) => hub.publish(project, event);
-  mountCodingAgent(app, db);
+  mountCodingAgent(app, db, options.agentTestRunner);
   mountProjectChat(app, db);
 
   app.all("/mcp", async (c) => {

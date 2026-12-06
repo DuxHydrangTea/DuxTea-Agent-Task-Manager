@@ -2133,6 +2133,31 @@ input.toggle:checked::after {
   background: var(--hover);
 }
 
+.project-chat-proposals {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.project-chat-proposal {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.project-chat-proposal summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.project-chat-proposal ul {
+  margin: 3px 0 10px;
+  padding-left: 22px;
+}
+
 .project-chat-composer {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

@@ -11,6 +11,7 @@ export function ProjectChat(props: { projectId: string }) {
   const [draft, setDraft] = createSignal("");
   const [loading, setLoading] = createSignal(true);
   const [sending, setSending] = createSignal(false);
+  const [approving, setApproving] = createSignal("");
   const [older, setOlder] = createSignal<number>();
   const [loadingOlder, setLoadingOlder] = createSignal(false);
   const [unavailable, setUnavailable] = createSignal("");
@@ -28,7 +29,12 @@ export function ProjectChat(props: { projectId: string }) {
 
   function mergeTurns(incoming: ProjectChatTurn[]) {
     const byId = new Map(turns.map((turn) => [turn.id, turn]));
-    for (const turn of incoming) byId.set(turn.id, turn);
+    for (const turn of incoming) {
+      const previous = byId.get(turn.id);
+      byId.set(turn.id, previous?.tasks.length && !turn.tasks.length
+        ? { ...turn, tasks: previous.tasks, proposals: undefined }
+        : turn);
+    }
     setTurns(reconcile([...byId.values()].sort((a, b) => a.id - b.id)));
   }
 
@@ -135,6 +141,23 @@ export function ProjectChat(props: { projectId: string }) {
     }
   }
 
+  async function approve(turn: ProjectChatTurn) {
+    if (approving()) return;
+    setApproving(turn.requestId);
+    setError("");
+    try {
+      const updated = await request<ProjectChatTurn>(endpoint + "/" + encodeURIComponent(turn.requestId) + "/approve", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+      });
+      mergeTurns([updated]);
+      followLatest();
+    } catch (failure) {
+      if (!lifetime.signal.aborted) setError((failure as Error).message);
+    } finally {
+      setApproving("");
+    }
+  }
+
   return (
     <section class="project-chat" aria-labelledby="project-chat-title">
       <div class="project-chat-head">
@@ -155,7 +178,7 @@ export function ProjectChat(props: { projectId: string }) {
         <Show when={!loading() && turns.length === 0 && !historyError()}>
           <div class="project-chat-empty">
             <h2>Bạn muốn giao việc gì?</h2>
-            <p>Trao đổi với DeepSeek về yêu cầu, rồi nhờ AI tạo task trên bảng.</p>
+            <p>Trao đổi với DeepSeek, xem đề xuất và duyệt để thêm task lên bảng.</p>
             <button type="button" class="ctl" onClick={() => {
               setDraft("Tạo task thêm bộ lọc theo người phụ trách. Người dùng cần chọn một người hoặc xem các task chưa giao.");
               composer?.focus();
@@ -174,6 +197,25 @@ export function ProjectChat(props: { projectId: string }) {
               <div class="project-chat-reply">
                 <strong>DeepSeek</strong>
                 <Show when={turn.reply}><MarkdownView text={turn.reply!} /></Show>
+                <Show when={turn.proposals?.length && !turn.tasks.length}>
+                  <div class="project-chat-proposals">
+                    <For each={turn.proposals}>
+                      {(proposal) => (
+                        <details open class="project-chat-proposal">
+                          <summary>{proposal.title}</summary>
+                          <MarkdownView text={proposal.description} />
+                          <strong>Tiêu chí hoàn thành</strong>
+                          <ul><For each={proposal.acceptance}>{(criterion) => <li>{criterion}</li>}</For></ul>
+                          <strong>Checklist</strong>
+                          <ul><For each={proposal.checklist}>{(item) => <li>{item}</li>}</For></ul>
+                        </details>
+                      )}
+                    </For>
+                    <button type="button" class="btn" disabled={Boolean(approving())} onClick={() => void approve(turn)}>
+                      {approving() === turn.requestId ? "Đang tạo task…" : "Duyệt đề xuất và tạo task"}
+                    </button>
+                  </div>
+                </Show>
                 <Show when={turn.tasks.length}>
                   <ul class="project-chat-tasks">
                     <For each={turn.tasks}>
@@ -193,7 +235,7 @@ export function ProjectChat(props: { projectId: string }) {
                 </Show>
                 <Show when={turn.error}>
                   <p role="alert" class="project-chat-note">{turn.error}</p>
-                  <Show when={turn.tasks.length === 0 && turns.at(-1)?.id === turn.id}>
+                  <Show when={!turn.tasks.length && !turn.proposals?.length && turns.at(-1)?.id === turn.id}>
                     <button class="ctl" type="button" disabled={busy() || Boolean(unavailable())} onClick={() => void send(turn)}>Gửi lại</button>
                   </Show>
                 </Show>

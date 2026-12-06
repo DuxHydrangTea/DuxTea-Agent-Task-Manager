@@ -269,6 +269,13 @@ export interface ProjectChatTask {
   title: string;
 }
 
+export interface ProjectChatProposal {
+  title: string;
+  description: string;
+  acceptance: string[];
+  checklist: string[];
+}
+
 export interface ProjectChatTurn {
   id: number;
   requestId: string;
@@ -276,6 +283,7 @@ export interface ProjectChatTurn {
   reply?: string;
   error?: string;
   tasks: ProjectChatTask[];
+  proposals?: ProjectChatProposal[];
   state: "pending" | "complete" | "failed";
 }
 
@@ -289,7 +297,7 @@ export type AgentRunStep = {
   id: number;
   kind: "model" | "tool";
   label: string;
-  state: "running" | "succeeded" | "failed";
+  state: "running" | "succeeded" | "failed" | "stopped";
   input?: string;
   command?: string;
   output?: string;
@@ -300,7 +308,7 @@ export type AgentRunStep = {
 
 export interface AgentRun {
   startedAt: number;
-  state: "running" | "succeeded" | "failed";
+  state: "running" | "succeeded" | "failed" | "stopped" | "needs_review";
   detail: string;
   steps: AgentRunStep[];
   omittedSteps: number;

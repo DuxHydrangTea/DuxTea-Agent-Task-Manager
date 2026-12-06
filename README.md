@@ -44,7 +44,7 @@ Dùng `DUXTEA_AGENT_TASK_MANAGER_CONFIG_PATH` để chọn thư mục cấu hìn
 
 ## Chat AI theo dự án
 
-Mở **Chat AI** trên bảng để trao đổi với DeepSeek về việc cần làm. Ví dụ, gửi “Tạo task thêm bộ lọc người phụ trách. Người dùng cần chọn một người hoặc xem các task chưa giao.” DeepSeek có thể hỏi thêm trước khi tạo thẻ. Thẻ được đưa vào **Cần làm** với tiêu chí hoàn thành và checklist. Bấm liên kết trong chat để mở thẻ.
+Mở **Chat AI** trên bảng để trao đổi với DeepSeek về việc cần làm. Ví dụ, gửi “Tạo task thêm bộ lọc người phụ trách. Người dùng cần chọn một người hoặc xem các task chưa giao.” Đọc mô tả, tiêu chí hoàn thành và checklist trong đề xuất, rồi bấm **Duyệt đề xuất và tạo task** để đưa thẻ vào **Cần làm**. Bấm liên kết trong chat để mở thẻ.
 
 Lịch sử chat được lưu theo từng dự án trong SQLite. Chat gửi yêu cầu và ngữ cảnh gần đây tới endpoint LLM đã cấu hình ở backend.
 
@@ -68,7 +68,15 @@ Cách tái hiện: Mở Cài đặt → Giao diện, chọn giao diện tối, r
 Tiêu chí hoàn thành: Chữ trên nút Hủy đạt độ tương phản tối thiểu 4.5:1 trong giao diện tối, không đổi màu ở giao diện sáng, và kiểm thử của repo vẫn đạt.
 ~~~
 
-Agent chạy script test trong package.json hoặc Bun test đối với repo có file khóa Bun. Khi kiểm thử đạt, kết quả được ghi trên thẻ và task chuyển sang **Chờ duyệt**.
+Agent chạy script test trong package.json hoặc Bun test đối với repo có file khóa Bun. Bộ kiểm thử chạy trong Podman với mạng tắt và bản sao mã nguồn tạm. Khởi động Podman và chuẩn bị image cục bộ trước khi chạy. Image mặc định là **docker.io/oven/bun:1.4.0-alpine**. Đặt **DUXTEA_AGENT_TEST_IMAGE** để dùng image Bun có phụ thuộc phù hợp được cài sẵn trong **/opt/duxtea/node_modules**.
+
+Để kiểm thử chính repo DuxTea, tạo image chứa Git và phụ thuộc đã khóa rồi đặt **DUXTEA_AGENT_TEST_IMAGE=localhost/duxtea-agent-test:local** trong môi trường backend.
+
+~~~powershell
+podman build --ignorefile scripts/agent-test.ignore -f scripts/agent-test.Containerfile -t localhost/duxtea-agent-test:local .
+~~~
+
+Khi bản mã cuối có thay đổi và test đạt, task chuyển sang **Chờ duyệt**. Nếu test đạt mà mã giữ nguyên, agent ghi kết quả xác minh trên thẻ để bạn quyết định. Dùng **Dừng** để hủy phiên hoặc **Tiếp tục** để làm việc trên worktree hiện có. Mặc định phiên có ngân sách 256 lượt gọi công cụ. Đặt **DUXTEA_AGENT_MAX_TOOL_CALLS** để đổi ngân sách hoặc **DUXTEA_AGENT_MAX_MINUTES** để bật thời hạn tổng.
 
 ## Kết nối MCP
 

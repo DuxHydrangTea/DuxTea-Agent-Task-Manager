@@ -1,10 +1,12 @@
 import { lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
+import { type AgentTestRunner, type TestMode, type TestOutput } from "./agent-test-sandbox";
 
 const MAX_FILE = 256 * 1024;
-const MAX_LOG = 12_000;
+const MAX_SNAPSHOT_BYTES = 48 * 1024 * 1024;
+const MAX_SNAPSHOT_FILES = 4000;
 const MAX_SCAN_FILES = 1500;
 const MAX_SCAN_BYTES = 8 * 1024 * 1024;
 const RESERVED = /^(?:\.git|\.env(?:\..*)?|\.duxtea-agent-task-manager|\.agent-kanban|node_modules|\.npmrc|\.netrc|\.ssh|\.aws|id_(?:rsa|dsa|ecdsa|ed25519)(?:\..*)?)$|\.(?:pem|p12|pfx|key)$/i;
@@ -46,56 +48,21 @@ function statIfPresent(file: string) {
   return lstatSync(file, { throwIfNoEntry: false });
 }
 
-type TestOutput = (channel: "stdout" | "stderr", text: string, complete: boolean) => void;
-
-async function limitedOutput(
-  stream: ReadableStream<Uint8Array>, signal: AbortSignal, onOutput: (text: string, complete: boolean) => void,
-): Promise<string> {
-  const reader = stream.getReader();
-  const cancel = () => { void reader.cancel().catch(() => {}); };
-  const output = new TextDecoder();
-  let text = "";
-  let discarded = false;
-  signal.addEventListener("abort", cancel, { once: true });
-  if (signal.aborted) cancel();
-  try {
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      text += output.decode(value, { stream: true });
-      if (text.length > MAX_LOG) {
-        discarded = true;
-        text = text.slice(-MAX_LOG);
-      }
-      onOutput((discarded ? "[Earlier output truncated]\n" : "") + text, false);
-    }
-  } finally {
-    signal.removeEventListener("abort", cancel);
-    reader.releaseLock();
-  }
-  const result = (discarded ? "[Earlier output truncated]\n" : "") + text + output.decode();
-  onOutput(result, true);
-  return result;
-}
-
 export class AgentWorktree {
   private readonly root: string;
   private readonly env = Object.fromEntries(Object.entries(process.env)
     .filter(([key, value]) => CHILD_ENV.test(key) && value !== undefined));
-  private readonly testCommand?: string[];
-  passed = false;
+  private readonly testMode?: TestMode;
+  testedFingerprint?: string;
   lastTest = "";
 
-  constructor(root: string) {
+  constructor(root: string, private readonly signal: AbortSignal, private readonly runner: AgentTestRunner) {
     this.root = realpathSync(root);
-    const bun = Bun.which("bun") ?? (process.execPath.toLowerCase().endsWith("bun.exe") || path.basename(process.execPath) === "bun"
-      ? process.execPath : undefined);
-    if (!bun) return;
     const manifest = this.optionalText("package.json");
     if (manifest && typeof JSON.parse(manifest).scripts?.test === "string") {
-      this.testCommand = [bun, "--no-env-file", "run", "test"];
+      this.testMode = "script";
     } else if (statIfPresent(path.join(this.root, "bun.lock")) || statIfPresent(path.join(this.root, "bun.lockb"))) {
-      this.testCommand = [bun, "--no-env-file", "test"];
+      this.testMode = "suite";
     }
   }
 
@@ -104,7 +71,11 @@ export class AgentWorktree {
   }
 
   testInvocation(): string | undefined {
-    return this.testCommand?.map((arg) => /\s/.test(arg) ? JSON.stringify(arg) : arg).join(" ");
+    return this.testMode && this.runner.command(this.testMode);
+  }
+
+  fingerprint(): string {
+    return this.snapshot(false).fingerprint;
   }
 
   changedFiles(): string[] {
@@ -114,6 +85,7 @@ export class AgentWorktree {
   }
 
   async call(name: string, args: unknown, onTestOutput: TestOutput = () => {}): Promise<Record<string, unknown>> {
+    this.signal.throwIfAborted();
     switch (name) {
       case "list_files": {
         const { filter } = schemas.list_files.parse(args);
@@ -175,6 +147,34 @@ export class AgentWorktree {
     } catch {
       return "";
     }
+  }
+
+  private snapshot(includeContents: boolean) {
+    const hash = createHash("sha256");
+    const files: Array<{ path: string; executable: boolean; content: string }> = [];
+    let bytes = 0;
+    const names = this.files().sort();
+    if (names.length > MAX_SNAPSHOT_FILES) throw new Error("Worktree vượt giới hạn 4.000 file của môi trường kiểm thử.");
+    for (const file of names) {
+      this.signal.throwIfAborted();
+      // Git may list deleted files, symlinks, or submodules. Copy regular files only.
+      const native = path.join(this.root, file);
+      const stat = statIfPresent(native);
+      if (!stat?.isFile() || stat.nlink !== 1) continue;
+      let resolved: string;
+      try {
+        resolved = this.resolve(file);
+      } catch {
+        continue;
+      }
+      bytes += stat.size;
+      if (bytes > MAX_SNAPSHOT_BYTES) throw new Error("Worktree vượt giới hạn 48 MiB của môi trường kiểm thử.");
+      const content = readFileSync(resolved);
+      const executable = process.platform !== "win32" && Boolean(stat.mode & 0o111);
+      hash.update(JSON.stringify([file, executable, content.length])).update("\0").update(content);
+      if (includeContents) files.push({ path: file, executable, content: content.toString("base64") });
+    }
+    return { fingerprint: hash.digest("hex"), files };
   }
 
   private git(args: string[]): string[] {
@@ -240,26 +240,20 @@ export class AgentWorktree {
         rmSync(temp, { force: true });
       }
     }
-    this.passed = false;
+    this.testedFingerprint = undefined;
   }
 
   private async test(onOutput: TestOutput) {
-    this.passed = false;
-    if (!this.testCommand) {
-      this.lastTest = "Không tìm thấy Bun và cấu hình kiểm thử tương thích trong worktree.";
+    this.testedFingerprint = undefined;
+    if (!this.testMode) {
+      this.lastTest = "Không tìm thấy cấu hình kiểm thử Bun tương thích trong worktree.";
       return { error: this.lastTest };
     }
-    const signal = AbortSignal.timeout(90_000);
-    const proc = Bun.spawn(this.testCommand, {
-      cwd: this.root, env: this.env, stdin: "ignore", stdout: "pipe", stderr: "pipe", signal, killSignal: "SIGKILL",
-    });
-    const [exitCode, stdout, stderr] = await Promise.all([
-      proc.exited,
-      limitedOutput(proc.stdout, signal, (text, complete) => onOutput("stdout", text, complete)),
-      limitedOutput(proc.stderr, signal, (text, complete) => onOutput("stderr", text, complete)),
-    ]);
-    this.passed = !signal.aborted && exitCode === 0;
-    this.lastTest = this.testCommand.slice(2).join(" ") + (signal.aborted ? " · quá thời gian" : " · mã thoát " + exitCode);
-    return { test: this.lastTest, passed: this.passed, exitCode, timedOut: signal.aborted, stdout, stderr };
+    const snapshot = this.snapshot(true);
+    const result = await this.runner.run(this.testMode, Buffer.from(JSON.stringify(snapshot.files)), this.signal, onOutput);
+    const passed = !result.timedOut && result.exitCode === 0;
+    if (passed) this.testedFingerprint = snapshot.fingerprint;
+    this.lastTest = this.testInvocation() + (result.timedOut ? " · quá thời gian" : " · mã thoát " + result.exitCode);
+    return { ...result, test: this.lastTest, passed };
   }
 }
