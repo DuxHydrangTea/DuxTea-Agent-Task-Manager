@@ -1030,7 +1030,7 @@ export class ProjectStore {
     });
   }
 
-  startTask(agent: string, id: string, column: string, note?: string): { task: Task; worktreeInfo?: string } {
+  startTask(agent: string, id: string, column: string, note?: string, requireWorktree = false): { task: Task; worktreeInfo?: string } {
     return this.write(agent, "mcp", () => {
       const handoff = this.handoffs.get(id);
       if (handoff.state !== "legacy") {
@@ -1046,7 +1046,7 @@ export class ProjectStore {
       this.checkCol(d, column);
       this.checkAssignee(d, agent);
 
-      const wt = d.st.useWorktrees ? this.ensureTaskWorktree(t) : undefined;
+      const wt = requireWorktree || d.st.useWorktrees ? this.ensureTaskWorktree(t, !requireWorktree) : undefined;
       const changed = t.assignee !== agent || t.column !== column || Boolean(note);
       if (changed) {
         const pos = t.column === column ? t.pos : this.newPos(column, "", id);
@@ -1750,7 +1750,7 @@ export class ProjectStore {
    * Handles stale worktree pruning, `.git/info/exclude`, duplicate-branch protection,
    * auto-committing dirty parent/previous subtask worktrees, and linking `node_modules`.
    */
-  ensureTaskWorktree(t: Task): { worktree: string; branch: string; baseBranch: string; created: boolean } {
+  ensureTaskWorktree(t: Task, allowParentCommit = true): { worktree: string; branch: string; baseBranch: string; created: boolean } {
     const dir = this.kdb.projects().find((p) => p.id === this.pid)?.dir;
     if (!dir || !this.git(dir, ["rev-parse", "--is-inside-work-tree"]).ok) {
       throw new Error("Thư mục dự án không phải là repo Git hợp lệ nên không thể tạo worktree.");
@@ -1792,6 +1792,7 @@ export class ProjectStore {
         const dirty = this.git(sourceWt.path, ["status", "--porcelain", ...pathspec]);
         if (!dirty.ok) throw new Error(dirty.stderr || `Không thể kiểm tra nhánh mẹ "${baseBranch}".`);
         if (dirty.stdout.length > 0) {
+          if (!allowParentCommit) throw new Error("Hãy commit thay đổi trong worktree nguồn trước khi chạy agent cho task con.");
           const all = this.tasks();
           const sourceTask =
             all.find((x) => x.branch?.trim() === baseBranch) ?? getTask(this.db, this.pid, t.parent);

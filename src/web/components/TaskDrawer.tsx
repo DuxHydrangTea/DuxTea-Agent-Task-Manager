@@ -22,6 +22,7 @@ import {
 import { CommentBubble } from "./CommentBubble";
 import { MarkdownView } from "./MarkdownView";
 import { TaskGitStatusView } from "./TaskGitStatus";
+import { TaskAgent } from "./TaskAgent";
 import { TaskHandoffPanel } from "./TaskHandoffPanel";
 import { planStatusLabel, priorityLabel } from "../lib/vi";
 import { animateApproveAction, animateCheckPop, animatePanelIn } from "../state/motion";
@@ -262,6 +263,9 @@ export function TaskDrawer() {
                         />
                       </div>
                       <TaskGitStatusView task={t()} />
+                      <Show when={projId() + "/" + t().id} keyed>
+                        {(_key) => <TaskAgent task={t()} />}
+                      </Show>
                     </div>
 
                     <div class="d-sec" data-anim-section>

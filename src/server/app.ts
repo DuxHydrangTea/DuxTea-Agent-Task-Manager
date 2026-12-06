@@ -23,6 +23,7 @@ import { readTaskGitStatus } from "../store/git-status";
 import { GitPushError, previewBasePush, pushBaseBranch } from "../store/git-push";
 import { HandoffError, handoffErrorStatus } from "../store/handoffs";
 import { serveStaticAsset } from "./assets";
+import { mountCodingAgent } from "./coding-agent";
 import { localOnly } from "./middleware";
 import { SSEHub } from "./sse";
 
@@ -151,6 +152,7 @@ export function createApp(db?: TaskManagerDB, options: AppOptions = {}): Hono {
   mountCodeMode(app, codeMode);
   const hub = new SSEHub();
   db.notify = (project, event) => hub.publish(project, event);
+  mountCodingAgent(app, db);
 
   app.all("/mcp", async (c) => {
     const reqUrl = new URL(c.req.url);

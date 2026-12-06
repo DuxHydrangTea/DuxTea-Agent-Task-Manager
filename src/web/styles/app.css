@@ -2254,6 +2254,20 @@ input.toggle:checked::after {
   gap: 10px;
 }
 
+.task-agent {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  font-size: 12px;
+}
+
+.task-agent span {
+  flex: 1 1 170px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .git-lbl {
   font-size: 11px;
   font-weight: 600;

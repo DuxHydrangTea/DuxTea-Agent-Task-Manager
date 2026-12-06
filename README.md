@@ -42,6 +42,18 @@ Dùng `DUXTEA_AGENT_TASK_MANAGER_CONFIG_PATH` để chọn thư mục cấu hìn
 | Làm việc song song | Bật **Dùng Git Worktree riêng cho mỗi task** trong Cài đặt. Agent nhận đường dẫn worktree khi gọi `start_task`. Tùy chọn này cần một repo Git. |
 | Push nhánh gốc | Bấm **Sync main** hoặc **Sync {nhánh gốc}** trên thanh đầu bảng. Kiểm tra remote, nhánh đích và các commit trong hộp xác nhận trước khi push. |
 
+## Chạy agent trên task
+
+Bấm **Chạy agent** trong chi tiết task để DuxTea dùng DeepSeek. Đặt các biến sau trong môi trường backend hoặc file .env dùng khi khởi động DuxTea.
+
+~~~dotenv
+LLM_ENDPOINT=https://api.deepseek.com
+LLM_APIKEY=
+LLM_MODEL_ID=deepseek-flash
+~~~
+
+Agent dùng mô tả, checklist và bình luận trên thẻ để làm việc trong Git worktree của task. DuxTea gửi thông tin task và các đoạn mã agent đọc tới endpoint đã cấu hình. Agent chạy script test trong package.json hoặc Bun test đối với repo có file khóa Bun. Khi kiểm thử đạt, kết quả được ghi trên thẻ và task chuyển sang **Chờ duyệt**.
+
 ## Kết nối MCP
 
 DuxTea dùng **Streamable HTTP**. Giữ backend chạy và thay `<ten-agent>` cùng `<project-id>` bằng định danh tương ứng. Các ví dụ dưới đây kết nối tới bảng của repo này.

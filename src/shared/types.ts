@@ -264,6 +264,16 @@ export interface SearchHit {
   snippet?: string;
 }
 
+export interface AgentRun {
+  state: "running" | "succeeded" | "failed";
+  detail: string;
+}
+
+export interface AgentTaskStatus {
+  run?: AgentRun;
+  unavailable?: string;
+}
+
 export interface TaskGitStatus {
   branch?: string;
   baseBranch: string;
