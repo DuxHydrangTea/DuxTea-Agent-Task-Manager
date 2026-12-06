@@ -1,4 +1,4 @@
-import { Show, onCleanup, onMount } from "solid-js";
+import { Show, createSignal, onCleanup, onMount } from "solid-js";
 import { ActivityBubble } from "./components/ActivityBubble";
 import { Board } from "./components/Board";
 import { DiagramModal } from "./components/DiagramModal";
@@ -6,6 +6,7 @@ import { DialogModal, closeDialog, dialogOpen } from "./components/DialogModal";
 import { Header } from "./components/Header";
 import { Palette, closePalette, openPalette, palOpen } from "./components/Palette";
 import { PlansViewer } from "./components/PlansViewer";
+import { Presentation } from "./components/Presentation";
 import { ProjectsSidebar } from "./components/ProjectsSidebar";
 import { SettingsDrawer, closeSettings } from "./components/SettingsDrawer";
 import { TaskDrawer } from "./components/TaskDrawer";
@@ -22,12 +23,32 @@ import { connectSSE } from "./state/sse";
 import { applyAppearance } from "./state/theme";
 
 export default function App() {
+  const [presenting, setPresenting] = createSignal(false);
+  let presentationButton!: HTMLButtonElement;
+
+  function closePresentation() {
+    setPresenting(false);
+    presentationButton.focus();
+  }
+
+  function togglePresentation() {
+    if (presenting()) {
+      closePresentation();
+      return;
+    }
+    closePalette();
+    closeSettings();
+    closeTask();
+    setPresenting(true);
+  }
+
   onMount(() => {
     applyAppearance();
     void bootApp();
     const stopSSE = connectSSE();
     const onHash = () => routeFromHash();
     const onKey = (e: KeyboardEvent) => {
+      if (presenting()) return;
       const target = e.target as HTMLElement | null;
       const inInput =
         target &&
@@ -71,9 +92,15 @@ export default function App() {
       <nav class="rail" aria-label="Điều hướng">
         <button
           type="button"
-          class={projOpen() ? "on" : ""}
+          class={!presenting() && projOpen() ? "on" : ""}
           title="Dự án"
-          onClick={() => toggleProjects()}
+          onClick={() => {
+            if (!presenting()) toggleProjects();
+            else {
+              setPresenting(false);
+              if (!projOpen()) toggleProjects();
+            }
+          }}
         >
           <svg
             width="18"
@@ -89,21 +116,31 @@ export default function App() {
           </svg>
         </button>
 
+        <button type="button" ref={presentationButton} title="Trình chiếu" aria-label="Trình chiếu"
+          aria-pressed={presenting()} classList={{ on: presenting() }} onClick={togglePresentation}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="18" height="13" rx="1" />
+            <path d="M12 16v5m-4 0h8M8 7h8m-8 5h5" />
+          </svg>
+        </button>
         <div class="fill" />
       </nav>
 
-      <ProjectsSidebar />
+      <Show when={!presenting()}><ProjectsSidebar /></Show>
 
       <div class="app">
-        <Header />
+        <Show when={!presenting()}><Header /></Show>
         <main>
-          <Show when={viewMode() === "board"} fallback={<PlansViewer />}>
-            <Board />
+          <Show when={presenting()} fallback={
+            <Show when={viewMode() === "board"} fallback={<PlansViewer />}><Board /></Show>
+          }>
+            <Presentation onClose={closePresentation} />
           </Show>
         </main>
       </div>
 
-      <ActivityBubble />
+      <Show when={!presenting()}><ActivityBubble /></Show>
       <TaskDrawer />
       <SettingsDrawer />
       <Palette />

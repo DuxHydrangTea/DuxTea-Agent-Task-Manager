@@ -1,0 +1,431 @@
+.presentation {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.presentation:focus {
+  outline: none;
+}
+
+.presentation-bar,
+.presentation-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px clamp(14px, 3vw, 42px);
+  background: var(--panel);
+}
+
+.presentation-bar {
+  grid-row: 1;
+  font-weight: 700;
+}
+
+.presentation-bar-topic {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.presentation-error {
+  grid-row: 2;
+  margin: 8px 16px;
+  color: var(--p-urgent);
+}
+
+.presentation-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.presentation-stage {
+  grid-row: 3;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.presentation-slide {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-content: start;
+  gap: clamp(22px, 6vw, 96px);
+  padding: clamp(24px, 8vh, 106px) clamp(16px, 6vw, 104px);
+  overflow: auto;
+  background: var(--bg);
+}
+
+.presentation-active {
+  z-index: 1;
+}
+
+.presentation-outgoing,
+.presentation-sweep {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.presentation-outgoing {
+  overflow: hidden;
+}
+
+.presentation-sweep {
+  z-index: 2;
+  background: var(--accent);
+  clip-path: inset(0 100% 0 0);
+}
+
+.presentation-intro {
+  position: relative;
+  border-top: 5px solid var(--accent);
+  padding-top: clamp(12px, 3vh, 30px);
+}
+
+.presentation-label {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font: 700 0.75rem var(--mono);
+  text-transform: uppercase;
+}
+
+.presentation-intro h1 {
+  margin: 0;
+  font-size: clamp(1.85rem, 4.8vw, 5.5rem);
+  line-height: 1.03;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+
+.presentation-summary {
+  max-width: 36ch;
+  margin: 18px 0 0;
+  color: var(--muted);
+  font-size: clamp(1rem, 1.65vw, 1.375rem);
+}
+
+.presentation-typed-word {
+  white-space: nowrap;
+}
+
+.presentation-cursor {
+  display: none;
+  position: absolute;
+  top: 54%;
+  left: 10%;
+  color: var(--accent);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.presentation-slide[data-slide="lift"] {
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);
+  row-gap: clamp(12px, 3vh, 26px);
+}
+
+.presentation-slide[data-slide="lift"] .presentation-points {
+  grid-area: 2 / 1;
+}
+
+.presentation-demo {
+  grid-area: 1 / 2 / span 2;
+  align-self: start;
+  padding: 14px;
+}
+
+.presentation-demo .presentation-demo-column {
+  min-width: 0;
+  min-height: clamp(230px, 43vh, 430px);
+  max-width: 435px;
+  margin-inline: auto;
+  box-shadow: var(--shadow-lg);
+  transform: rotate(-3deg);
+}
+
+.presentation-demo .presentation-demo-card {
+  cursor: inherit;
+}
+
+.presentation-demo-agent {
+  font: 700 0.75rem var(--mono);
+  color: var(--muted);
+}
+
+.presentation-points {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.presentation-points li {
+  padding: clamp(11px, 2.3vh, 22px) 0;
+  border-bottom: 2px solid var(--border-soft);
+}
+
+.presentation-points h2 {
+  margin: 0 0 5px;
+  font-size: clamp(1.05rem, 2.1vw, 1.7rem);
+  line-height: 1.18;
+}
+
+.presentation-points p {
+  max-width: 48ch;
+  margin: 0;
+  color: var(--muted);
+  font-size: clamp(0.875rem, 1.45vw, 1.125rem);
+  line-height: 1.45;
+}
+
+.presentation-click {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.presentation-footer {
+  grid-row: 4;
+  border-top: 2px solid var(--border);
+  flex-wrap: wrap;
+}
+
+.presentation-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+  font: 0.75rem var(--mono);
+}
+
+.presentation-progress span {
+  color: var(--muted);
+}
+
+.presentation-footer .btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+  transform: none;
+  box-shadow: none;
+}
+
+.presentation-next {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .presentation-motion .presentation-typed-word > span {
+    animation: presentation-type 1ms step-end calc(160ms + 25ms * var(--letter)) both;
+  }
+
+  .presentation-motion .presentation-active[data-slide="drag"] h1 {
+    animation: presentation-grab-title 530ms cubic-bezier(0.25, 0.74, 0.22, 1) 170ms both;
+  }
+
+  .presentation-motion .presentation-active .presentation-cursor {
+    display: block;
+    animation: presentation-drag-cursor 760ms ease-in-out 90ms both;
+  }
+
+  .presentation-motion .presentation-active .presentation-demo-column {
+    animation: presentation-column-pop 680ms cubic-bezier(0.2, 0.78, 0.26, 1) both;
+  }
+
+  .presentation-motion .presentation-active .presentation-points h2 {
+    animation: var(--point-entrance) 380ms cubic-bezier(0.18, 0.8, 0.3, 1) both;
+  }
+
+  .presentation-motion .presentation-active .presentation-points p {
+    animation: presentation-reveal 230ms ease-out 90ms both;
+  }
+
+  [data-slide="print"] { --point-entrance: presentation-point-cut; }
+  [data-slide="drag"] { --point-entrance: presentation-point-pull; }
+  [data-slide="lift"] { --point-entrance: presentation-point-stamp; }
+  [data-slide="iris"] { --point-entrance: presentation-point-scan; }
+  [data-slide="fold"] { --point-entrance: presentation-point-unfold; }
+
+  .presentation-motion [data-transition] {
+    --wipe-duration: 520ms;
+    --wipe-easing: cubic-bezier(0.55, 0.12, 0.18, 1);
+    --wipe-start-top: calc(var(--wipe-start) + 4%);
+    --wipe-start-bottom: calc(var(--wipe-start) - 4%);
+    --wipe-end-top: calc(var(--wipe-end) + 4%);
+    --wipe-end-bottom: calc(var(--wipe-end) - 4%);
+  }
+
+  .presentation-motion [data-transition="forward"] {
+    --wipe-start: 106%;
+    --wipe-end: -6%;
+    --slide-departure: -4%;
+    --slide-enter: 100%;
+    --lift-enter: 95%;
+    --iris-origin: 92% 52%;
+    --fold-enter: -32deg;
+    --slide-clip-start: polygon(var(--wipe-start-top) 0, 100% 0, 100% 100%, var(--wipe-start-bottom) 100%);
+    --slide-clip-end: polygon(var(--wipe-end-top) 0, 100% 0, 100% 100%, var(--wipe-end-bottom) 100%);
+  }
+
+  .presentation-motion [data-transition="backward"] {
+    --wipe-start: -6%;
+    --wipe-end: 106%;
+    --slide-departure: 4%;
+    --slide-enter: -100%;
+    --lift-enter: -95%;
+    --iris-origin: 8% 52%;
+    --fold-enter: 32deg;
+    --slide-clip-start: polygon(0 0, var(--wipe-start-top) 0, var(--wipe-start-bottom) 100%, 0 100%);
+    --slide-clip-end: polygon(0 0, var(--wipe-end-top) 0, var(--wipe-end-bottom) 100%, 0 100%);
+  }
+
+  .presentation-motion [data-effect="print"] .presentation-active {
+    --wipe-from: var(--slide-clip-start);
+    --wipe-to: var(--slide-clip-end);
+    animation: presentation-wipe var(--wipe-duration) var(--wipe-easing) both;
+  }
+
+  .presentation-motion [data-effect="print"] .presentation-sweep {
+    --wipe-from: polygon(calc(var(--wipe-start-top) - 5px) 0, calc(var(--wipe-start-top) + 5px) 0,
+      calc(var(--wipe-start-bottom) + 5px) 100%, calc(var(--wipe-start-bottom) - 5px) 100%);
+    --wipe-to: polygon(calc(var(--wipe-end-top) - 5px) 0, calc(var(--wipe-end-top) + 5px) 0,
+      calc(var(--wipe-end-bottom) + 5px) 100%, calc(var(--wipe-end-bottom) - 5px) 100%);
+    animation: presentation-wipe var(--wipe-duration) var(--wipe-easing) both;
+  }
+
+  .presentation-motion [data-transition] .presentation-outgoing {
+    animation: presentation-depart var(--wipe-duration) var(--wipe-easing) both;
+  }
+
+  .presentation-motion [data-effect="drag"] .presentation-active {
+    animation: presentation-drag-in 500ms cubic-bezier(0.25, 0.79, 0.24, 1) both;
+  }
+
+  .presentation-motion [data-effect="lift"] .presentation-active {
+    animation: presentation-lift-in 530ms cubic-bezier(0.2, 0.76, 0.25, 1) both;
+  }
+
+  .presentation-motion [data-effect="iris"] .presentation-active {
+    animation: presentation-iris-in 560ms cubic-bezier(0.35, 0.68, 0.2, 1) both;
+  }
+
+  .presentation-motion [data-effect="fold"] .presentation-active {
+    animation: presentation-fold-in 570ms cubic-bezier(0.25, 0.78, 0.22, 1) both;
+  }
+
+}
+
+@keyframes presentation-wipe {
+  from { clip-path: var(--wipe-from); }
+  to { clip-path: var(--wipe-to); }
+}
+
+@keyframes presentation-depart {
+  to { transform: translateX(var(--slide-departure)); opacity: 0.62; }
+}
+
+@keyframes presentation-drag-in {
+  from { transform: translateX(var(--slide-enter)); }
+}
+
+@keyframes presentation-lift-in {
+  from { transform: translateY(var(--lift-enter)) rotate(-2deg); }
+}
+
+@keyframes presentation-iris-in {
+  from { clip-path: circle(0 at var(--iris-origin)); }
+  to { clip-path: circle(145% at var(--iris-origin)); }
+}
+
+@keyframes presentation-fold-in {
+  from { transform: perspective(1100px) rotateY(var(--fold-enter)) scale(0.78); }
+}
+
+@keyframes presentation-type {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes presentation-grab-title {
+  from { transform: translateX(-44px); opacity: 0; }
+  22% { opacity: 1; }
+  to { transform: translateX(0); }
+}
+
+@keyframes presentation-drag-cursor {
+  0% { opacity: 0; transform: translate(-58px, 14px); }
+  18% { opacity: 1; transform: translate(-42px, 0); }
+  65% { opacity: 1; transform: translate(5px, 0); }
+  100% { opacity: 0; transform: translate(20px, 12px); }
+}
+
+@keyframes presentation-column-pop {
+  from { opacity: 0; transform: translateY(130px) scale(0.94) rotate(-11deg); }
+  62% { opacity: 1; transform: translateY(-12px) scale(1) rotate(1deg); }
+  82% { transform: translateY(4px) rotate(-4deg); }
+  to { transform: rotate(-3deg); }
+}
+
+@keyframes presentation-point-cut {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0); }
+}
+
+@keyframes presentation-point-pull {
+  from { transform: translateX(-17px); opacity: 0; }
+}
+
+@keyframes presentation-point-stamp {
+  from { transform: scale(1.12) rotate(-2deg); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+
+@keyframes presentation-point-scan {
+  from { clip-path: inset(0 0 100% 0); opacity: 0.35; }
+  to { clip-path: inset(0); opacity: 1; }
+}
+
+@keyframes presentation-point-unfold {
+  from { transform: perspective(360px) rotateX(-55deg) translateY(6px); opacity: 0; }
+}
+
+@keyframes presentation-reveal {
+  from { opacity: 0; transform: translateY(9px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (max-width: 720px) {
+  .presentation-slide,
+  .presentation-slide[data-slide="lift"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .presentation-slide[data-slide="lift"] .presentation-points {
+    grid-area: 3 / 1;
+  }
+
+  .presentation-demo {
+    grid-area: 2 / 1;
+    padding: 8px 10px 18px;
+  }
+
+  .presentation-demo .presentation-demo-column {
+    min-height: 190px;
+    transform: rotate(-2deg);
+  }
+
+  .presentation-bar-topic {
+    display: none;
+  }
+}
