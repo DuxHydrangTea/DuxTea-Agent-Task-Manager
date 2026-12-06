@@ -394,6 +394,49 @@ header {
   box-shadow: none;
 }
 
+.sync-base {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 240px;
+}
+
+.sync-base-icon {
+  flex: none;
+  color: var(--muted);
+}
+
+.sync-base-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sync-base[aria-busy="true"] .sync-base-icon {
+  animation: syncSpin 0.9s linear infinite;
+}
+
+.sync-base:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.sync-base:disabled:hover {
+  transform: none;
+  box-shadow: none;
+  background: var(--card);
+  border-color: var(--border);
+}
+
+@keyframes syncSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .btn {
   background: var(--accent);
   color: var(--accent-ink);
@@ -2139,6 +2182,9 @@ input.toggle:checked::after {
   .av-wrap.live::after {
     animation: none;
     opacity: 0.6;
+  }
+  .sync-base[aria-busy="true"] .sync-base-icon {
+    animation: none;
   }
   .progress span,
   .bar span,
