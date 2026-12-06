@@ -10,7 +10,6 @@ import { AgentWorktree, agentTools } from "./agent-worktree";
 import { deepSeekCompletion, deepSeekConfig, redact, type DeepSeekConfig } from "./deepseek";
 
 const AGENT = "deepseek-agent";
-const RUN_MS = 5 * 60_000;
 const MESSAGE_LIMIT = 12_000;
 const LOG_LIMIT = 6000;
 const LOG_STEPS = 40;
@@ -93,7 +92,7 @@ function eligibility(store: ProjectStore, task: Task, board: Board) {
 }
 
 async function execute(
-  cfg: DeepSeekConfig, task: Task, worktree: AgentWorktree, signal: AbortSignal, check: () => void, run: AgentRun,
+  cfg: DeepSeekConfig, task: Task, worktree: AgentWorktree, check: () => void, run: AgentRun,
   publish: () => void,
 ) {
   const messages: unknown[] = [
@@ -102,7 +101,7 @@ async function execute(
   ];
   while (true) {
     check();
-    const { message, finish_reason: reason } = await deepSeekCompletion(cfg, messages, agentTools, signal);
+    const { message, finish_reason: reason } = await deepSeekCompletion(cfg, messages, agentTools);
     const calls = message.tool_calls ?? [];
     if (message.content?.trim()) {
       addStep(run, { kind: "model", label: "DeepSeek", state: "succeeded", output: logText(message.content, cfg.key) });
@@ -258,10 +257,8 @@ export function mountCodingAgent(app: Hono, db: TaskManagerDB): void {
 async function runTask(
   store: ProjectStore, task: Task, root: string, cfg: DeepSeekConfig, run: AgentRun, publish: () => void,
 ) {
-  const signal = AbortSignal.timeout(RUN_MS);
   let worktree: AgentWorktree | undefined;
   function check() {
-    signal.throwIfAborted();
     const current = store.task(task.id);
     const doing = eligibility(store, current, store.meta());
     if (current.assignee !== AGENT || current.column !== doing || current.worktree !== task.worktree ||
@@ -280,8 +277,8 @@ async function runTask(
   }
 
   try {
-    worktree = new AgentWorktree(root, signal);
-    const result = await execute(cfg, task, worktree, signal, check, run, publish);
+    worktree = new AgentWorktree(root);
+    const result = await execute(cfg, task, worktree, check, run, publish);
     check();
     if (result.blocked || !result.passed) {
       throw new Error(result.summary + (result.passed ? "" : "\n\nChưa có lượt kiểm thử đạt sau lần sửa cuối."));
@@ -296,7 +293,7 @@ async function runTask(
     run.detail = "Đã kiểm thử và chuyển sang Chờ duyệt.";
   } catch (error) {
     run.state = "failed";
-    run.detail = signal.aborted ? "Agent đã hết thời gian chạy." : redact((error as Error).message, cfg.key);
+    run.detail = redact((error as Error).message, cfg.key);
     try {
       if (store.task(task.id).assignee !== AGENT || !store.meta().settings.perms.comment) return;
       let files: string[] = [];

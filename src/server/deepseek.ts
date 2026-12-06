@@ -40,9 +40,10 @@ export function redact(text: string, key: string): string {
 }
 
 export async function deepSeekCompletion(
-  cfg: DeepSeekConfig, messages: unknown[], tools: unknown[], signal: AbortSignal, allowTools = true,
+  cfg: DeepSeekConfig, messages: unknown[], tools: unknown[], signal?: AbortSignal, allowTools = true,
 ) {
   let response: Response;
+  const requestTimeout = AbortSignal.timeout(60_000);
   try {
     response = await fetch(cfg.endpoint, {
       method: "POST",
@@ -52,7 +53,7 @@ export async function deepSeekCompletion(
         ...(tools.length ? { tools, ...(allowTools ? {} : { tool_choice: "none" }) } : {}),
         thinking: { type: "disabled" }, max_tokens: 4096,
       }),
-      signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]),
+      signal: signal ? AbortSignal.any([signal, requestTimeout]) : requestTimeout,
       redirect: "error",
     });
   } catch {

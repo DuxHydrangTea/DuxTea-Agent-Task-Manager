@@ -86,7 +86,7 @@ export class AgentWorktree {
   passed = false;
   lastTest = "";
 
-  constructor(root: string, private readonly signal: AbortSignal) {
+  constructor(root: string) {
     this.root = realpathSync(root);
     const bun = Bun.which("bun") ?? (process.execPath.toLowerCase().endsWith("bun.exe") || path.basename(process.execPath) === "bun"
       ? process.execPath : undefined);
@@ -114,7 +114,6 @@ export class AgentWorktree {
   }
 
   async call(name: string, args: unknown, onTestOutput: TestOutput = () => {}): Promise<Record<string, unknown>> {
-    this.signal.throwIfAborted();
     switch (name) {
       case "list_files": {
         const { filter } = schemas.list_files.parse(args);
@@ -250,7 +249,7 @@ export class AgentWorktree {
       this.lastTest = "Không tìm thấy Bun và cấu hình kiểm thử tương thích trong worktree.";
       return { error: this.lastTest };
     }
-    const signal = AbortSignal.any([this.signal, AbortSignal.timeout(90_000)]);
+    const signal = AbortSignal.timeout(90_000);
     const proc = Bun.spawn(this.testCommand, {
       cwd: this.root, env: this.env, stdin: "ignore", stdout: "pipe", stderr: "pipe", signal, killSignal: "SIGKILL",
     });
