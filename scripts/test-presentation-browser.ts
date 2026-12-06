@@ -66,21 +66,47 @@ try {
   const transitionNames = ["presentation-drag-in", "presentation-lift-in", "presentation-iris-in", "presentation-fold-in"];
   const pointNames = ["presentation-point-cut", "presentation-point-pull", "presentation-point-stamp",
     "presentation-point-scan", "presentation-point-unfold"];
-  for (const [index, count] of [3, 4, 3, 3, 3].entries()) {
+  const statuses = ["Cần làm", "Đang làm", "Chờ duyệt", "Chờ merge", "Hoàn thành"];
+  const journey = stage.locator(".presentation-active .presentation-journey");
+  const popup = stage.locator(".presentation-active .presentation-popup-figure");
+  let originalSurface = "";
+  for (const [index, count] of [3, 4, 5, 3, 3].entries()) {
     const remaining = count - await points.count();
     for (let step = 0; step < remaining; step++) {
       await deck.getByRole("button", { name: "Hiện ý tiếp", exact: true }).click();
-      if (index === 2 && step === 0) {
-        await card.getByText("AK-43", { exact: true }).waitFor();
-        await stage.getByRole("region", { name: /Cột Hoàn thành.*AK-43/ }).waitFor();
-        assert.equal(await stage.locator(".presentation-demo-column").evaluate((column) => getComputedStyle(column).animationName),
-          "presentation-column-pop");
+      if (index === 2) {
+        assert.equal(await journey.locator('[aria-current="step"]').textContent(), statuses[step]);
+        assert.equal(await card.getAttribute("aria-label"), `AK-43 · ${statuses[step]}`);
+        assert.equal(await popup.getAttribute("data-version"), step < 2 ? "before" : "after");
+        assert.equal(await journey.locator(".presentation-journey-token").evaluate((token) => getComputedStyle(token).transitionProperty),
+          "transform");
+        if (step === 0) {
+          await card.getByText("AK-43", { exact: true }).waitFor();
+          await card.evaluate((element) => { element.dataset.testIdentity = "same-card"; });
+          originalSurface = await popup.locator(".presentation-popup-sample").evaluate((sample) => getComputedStyle(sample).backgroundColor);
+          assert.equal(originalSurface, "rgb(22, 25, 32)");
+        } else {
+          assert.equal(await card.getAttribute("data-test-identity"), "same-card");
+        }
+        if (step === 2) {
+          const fixedPopup = popup.locator(".presentation-popup-sample");
+          assert.notEqual(await fixedPopup.evaluate((sample) => getComputedStyle(sample).backgroundColor),
+            originalSurface);
+          assert.equal(await fixedPopup.evaluate((sample) => getComputedStyle(sample).animationDelay),
+            await journey.locator(".presentation-journey-token").evaluate((token) => getComputedStyle(token).transitionDuration));
+          await popup.getByText("Sau khi sửa", { exact: true }).waitFor();
+        }
       }
     }
     assert.equal(await points.last().locator("h2").evaluate((heading) => getComputedStyle(heading).animationName), pointNames[index]);
     if (index === 2) {
       assert.match(page.url(), /#demo$/);
       assert.equal(await deck.getByRole("button", { name: /Mở task AK-43/ }).count(), 0);
+      for (let step = 0; step < 3; step++) await page.keyboard.press("ArrowLeft");
+      assert.equal(await journey.locator('[aria-current="step"]').textContent(), "Đang làm");
+      assert.equal(await popup.getAttribute("data-version"), "before");
+      for (let step = 0; step < 3; step++) await page.keyboard.press("ArrowRight");
+      assert.equal(await journey.locator('[aria-current="step"]').textContent(), "Hoàn thành");
     }
     if (index < transitionNames.length) assert.equal((await startTransition()).animation, transitionNames[index]);
   }
@@ -89,15 +115,23 @@ try {
   await toggle.click();
   await page.setViewportSize({ width: 360, height: 760 });
   await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "dark" });
-  for (const count of [3, 4, 3, 3, 3]) {
+  for (const count of [3, 4, 5, 3, 3]) {
     const remaining = count - await points.count();
     for (let step = 0; step < remaining; step++) {
       await deck.getByRole("button", { name: "Hiện ý tiếp", exact: true }).click();
     }
     assert.equal(await points.count(), count);
     assert.equal(await points.last().locator("h2").evaluate((heading) => getComputedStyle(heading).animationName), "none");
-    if (count === 3 && await card.isVisible()) {
-      assert.equal(await stage.locator(".presentation-demo-column").evaluate((column) => getComputedStyle(column).animationName), "none");
+    if (count === 5) {
+      assert.equal(await journey.evaluate((board) => getComputedStyle(board).animationName), "none");
+      assert.equal(await popup.getAttribute("data-version"), "after");
+      assert.equal(await popup.locator(".presentation-popup-sample").evaluate((sample) => getComputedStyle(sample).backgroundColor),
+        "rgb(250, 246, 238)");
+      assert.equal(await card.evaluate((element) => {
+        const bounds = element.getBoundingClientRect();
+        const track = element.closest(".presentation-journey-track")!.getBoundingClientRect();
+        return bounds.left >= track.left - 1 && bounds.right <= track.right + 1;
+      }), true);
     }
     assert.equal(await stage.locator(".presentation-active").evaluate((slide) => slide.scrollWidth <= slide.clientWidth), true);
     const next = deck.getByRole("button", { name: "Slide tiếp", exact: true });

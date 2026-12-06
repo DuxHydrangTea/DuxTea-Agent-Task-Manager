@@ -128,36 +128,176 @@
 }
 
 .presentation-slide[data-slide="lift"] {
+  --journey-duration: 520ms;
   grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);
-  row-gap: clamp(12px, 3vh, 26px);
+  row-gap: clamp(12px, 2.8vh, 24px);
+  padding-block: clamp(18px, 4.5vh, 56px);
 }
 
 .presentation-slide[data-slide="lift"] .presentation-points {
   grid-area: 2 / 1;
 }
 
-.presentation-demo {
-  grid-area: 1 / 2 / span 2;
-  align-self: start;
-  padding: 14px;
-}
-
-.presentation-demo .presentation-demo-column {
+.presentation-journey {
+  grid-area: 3 / 1 / auto / -1;
   min-width: 0;
-  min-height: clamp(230px, 43vh, 430px);
-  max-width: 435px;
-  margin-inline: auto;
-  box-shadow: var(--shadow-lg);
-  transform: rotate(-3deg);
+  border: 2px solid var(--border);
+  background: var(--col);
+  box-shadow: var(--shadow);
+  border-radius: var(--radius);
 }
 
-.presentation-demo .presentation-demo-card {
-  cursor: inherit;
+.presentation-journey-columns {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  background: var(--panel);
 }
 
-.presentation-demo-agent {
-  font: 700 0.75rem var(--mono);
+.presentation-journey-lane {
+  padding: 9px clamp(4px, 1vw, 12px);
+  border-top: 4px solid var(--lane-color);
+  border-bottom: 1px solid var(--border);
+  border-inline-end: 1px solid var(--border-soft);
   color: var(--muted);
+  font-size: clamp(0.7rem, 1.2vw, 0.98rem);
+  font-weight: 700;
+}
+
+.presentation-journey-lane:last-child {
+  border-inline-end: 0;
+}
+
+.presentation-journey-lane[aria-current="step"] {
+  color: var(--text);
+  background: color-mix(in srgb, var(--lane-color) 26%, var(--panel));
+}
+
+.presentation-journey-track {
+  position: relative;
+  background: repeating-linear-gradient(90deg, transparent 0 calc(20% - 1px),
+    var(--border-soft) calc(20% - 1px) 20%);
+}
+
+.presentation-journey-track::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 20%;
+  height: 3px;
+  background: var(--accent);
+  transform: translateX(calc(var(--demo-lane) * 100%));
+}
+
+.presentation-journey-token {
+  width: 20%;
+  padding: 13px 8px;
+  transform: translateX(calc(var(--demo-lane) * 100%));
+}
+
+.presentation-journey .presentation-demo-card {
+  min-height: 85px;
+  padding: 8px;
+  cursor: inherit;
+  transform: rotate(-1.5deg);
+}
+
+.presentation-demo-card .title {
+  font-size: clamp(0.72rem, 1.25vw, 0.95rem);
+  overflow-wrap: anywhere;
+}
+
+.presentation-demo-checks {
+  margin-top: 4px;
+  color: var(--muted);
+  font: 700 0.66rem var(--mono);
+}
+
+.presentation-popup-figure {
+  grid-area: 1 / 2 / span 2;
+  align-self: center;
+  min-width: 0;
+  margin: 0;
+}
+
+.presentation-popup-figure figcaption {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 0.85rem;
+}
+
+.presentation-popup-figure figcaption span {
+  color: var(--muted);
+}
+
+.presentation-popup-preview {
+  /* Both samples replay the same light theme even if the presentation uses dark mode. */
+  --bg: #f4efe6;
+  --panel: #faf6ee;
+  --card: #fffdf8;
+  --text: #121212;
+  --muted: #524d45;
+  --border: #121212;
+  --border-soft: #cfc6b4;
+  --accent: #ff4d00;
+  --accent-ink: #fff;
+  display: grid;
+  place-items: center;
+  padding: clamp(10px, 2vw, 24px);
+  border: 2px solid var(--border);
+  border-radius: var(--radius);
+  color-scheme: light;
+  background: color-mix(in srgb, var(--bg) 70%, #524d45);
+}
+
+.presentation-popup-sample {
+  width: min(100%, 320px);
+  display: grid;
+  gap: 10px;
+  padding: clamp(10px, 1.4vw, 16px);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 12px 30px #0003;
+  font-size: clamp(0.75rem, 1.25vw, 0.98rem);
+}
+
+.presentation-popup-figure[data-version="before"] .presentation-popup-sample {
+  background: #161920;
+  color: #9aa4b2;
+}
+
+.presentation-popup-input {
+  padding: 7px 9px;
+  background: var(--card);
+  color: var(--muted);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius);
+}
+
+.presentation-popup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  font-size: 0.7rem;
+}
+
+.presentation-popup-actions span {
+  padding: 4px 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--text);
+}
+
+.presentation-popup-actions span:last-child {
+  background: var(--accent);
+  color: var(--accent-ink);
 }
 
 .presentation-points {
@@ -239,8 +379,21 @@
     animation: presentation-drag-cursor 760ms ease-in-out 90ms both;
   }
 
-  .presentation-motion .presentation-active .presentation-demo-column {
+  .presentation-motion .presentation-active .presentation-journey {
     animation: presentation-column-pop 680ms cubic-bezier(0.2, 0.78, 0.26, 1) both;
+  }
+
+  .presentation-motion .presentation-active .presentation-journey-token,
+  .presentation-motion .presentation-active .presentation-journey-track::before {
+    transition: transform var(--journey-duration) cubic-bezier(0.2, 0.8, 0.3, 1);
+  }
+
+  .presentation-motion .presentation-active .presentation-popup-sample {
+    animation: presentation-popup-in 380ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
+  }
+
+  .presentation-motion .presentation-active .presentation-popup-figure[data-version="after"] .presentation-popup-sample {
+    animation-delay: var(--journey-duration);
   }
 
   .presentation-motion .presentation-active .presentation-points h2 {
@@ -371,10 +524,15 @@
 }
 
 @keyframes presentation-column-pop {
-  from { opacity: 0; transform: translateY(130px) scale(0.94) rotate(-11deg); }
+  from { opacity: 0; transform: translateY(78px) scale(0.96) rotate(-5deg); }
   62% { opacity: 1; transform: translateY(-12px) scale(1) rotate(1deg); }
-  82% { transform: translateY(4px) rotate(-4deg); }
-  to { transform: rotate(-3deg); }
+  to { transform: none; }
+}
+
+@keyframes presentation-popup-in {
+  from { opacity: 0; transform: translateY(16px) scale(0.92); }
+  72% { opacity: 1; transform: translateY(-2px) scale(1.015); }
+  to { opacity: 1; transform: none; }
 }
 
 @keyframes presentation-point-cut {
@@ -412,17 +570,41 @@
   }
 
   .presentation-slide[data-slide="lift"] .presentation-points {
+    grid-area: 2 / 1;
+  }
+
+  .presentation-slide[data-slide="lift"] {
+    padding-block: 16px;
+    row-gap: 12px;
+  }
+
+  .presentation-slide[data-slide="lift"] .presentation-intro {
+    padding-top: 10px;
+  }
+
+  .presentation-slide[data-slide="lift"] .presentation-summary {
+    margin-top: 10px;
+  }
+
+  .presentation-journey {
     grid-area: 3 / 1;
   }
 
-  .presentation-demo {
-    grid-area: 2 / 1;
-    padding: 8px 10px 18px;
+  .presentation-journey-track {
+    background: none;
   }
 
-  .presentation-demo .presentation-demo-column {
-    min-height: 190px;
-    transform: rotate(-2deg);
+  .presentation-journey-token {
+    width: 90%;
+    transform: translateX(calc(var(--demo-lane) * 2.7%));
+  }
+
+  .presentation-journey .presentation-demo-card {
+    min-height: 0;
+  }
+
+  .presentation-popup-figure {
+    grid-area: 4 / 1;
   }
 
   .presentation-bar-topic {

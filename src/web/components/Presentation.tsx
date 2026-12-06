@@ -1,6 +1,6 @@
 import { For, Show, batch, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import { motionEnabled, prefersReducedMotion } from "../state/motion";
-import { PresentationDemo, presentationDemoSnapshot } from "./PresentationDemo";
+import { demoSteps, PresentationDemo, presentationDemoSnapshot } from "./PresentationDemo";
 import "../styles/presentation.css";
 
 const slides = [
@@ -31,12 +31,8 @@ const slides = [
     effect: "lift",
     label: "Demo",
     title: "Theo chân task AK-43",
-    summary: "Một ví dụ thật về lỗi giao diện sáng và tối.",
-    points: [
-      ["Yêu cầu", "Sửa hộp thoại và popup sơ đồ để chúng cập nhật theo theme của ứng dụng."],
-      ["Thực hiện", "Agent đồng bộ màu và kiểm tra việc đổi theme khi popup vẫn đang mở."],
-      ["Bàn giao", "Checklist, kết quả kiểm thử và commit được ghi ngay trên task."],
-    ],
+    summary: "Từ lỗi màu popup đến bản sửa được duyệt.",
+    points: demoSteps.map(({ status, detail }) => [status, detail] as const),
   },
   {
     effect: "iris",
@@ -105,7 +101,7 @@ function SlideContent(props: { slide: Slide; visible: number; demo: DemoSnapshot
         <For each={props.slide.points}>
           {([title, description], step) => (
             <Show when={props.visible > step()}>
-              <li>
+              <li hidden={props.slide.effect === "lift" && props.visible !== step() + 1}>
                 <h2>{title}</h2>
                 <p>{description}</p>
               </li>
@@ -114,7 +110,7 @@ function SlideContent(props: { slide: Slide; visible: number; demo: DemoSnapshot
         </For>
       </ol>
       <Show when={props.slide.effect === "lift" && props.visible > 0}>
-        <div class="presentation-demo"><PresentationDemo snapshot={props.demo} /></div>
+        <PresentationDemo snapshot={props.demo} step={props.visible - 1} />
       </Show>
     </>
   );
