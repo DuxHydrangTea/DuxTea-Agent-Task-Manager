@@ -12,6 +12,23 @@
 
 DuxTea cho phép nhóm kéo thả và duyệt task trên giao diện web trong khi agent nhận việc, ghi tiến độ và bàn giao qua MCP. Thay đổi từ hai phía xuất hiện ngay trên bảng qua Server-Sent Events (SSE). Dữ liệu được lưu cục bộ trong SQLite.
 
+<p align="center">
+  <img src="docs/images/board-light.png" alt="Bảng Kanban DuxTea ở giao diện sáng" width="100%">
+</p>
+
+<details>
+<summary>Xem thêm ảnh giao diện tối, chi tiết công việc và trình xem kế hoạch Mermaid</summary>
+
+| Giao diện tối (*Carbon Printshop*) | Chi tiết công việc & Checklist |
+| --- | --- |
+| ![Bảng Kanban giao diện tối](docs/images/board-dark.png) | ![Chi tiết công việc và checklist](docs/images/task-detail-plan.png) |
+
+| Trình xem kế hoạch Markdown & sơ đồ Mermaid |
+| --- |
+| ![Trình xem kế hoạch Mermaid](docs/images/plans-view.png) |
+
+</details>
+
 ## Bắt đầu
 
 Từ thư mục repo, dùng [Bun](https://bun.sh/) 1.4 trở lên để cài dependency và chạy ứng dụng.
@@ -80,28 +97,37 @@ Khi bản mã cuối có thay đổi và test đạt, task chuyển sang **Chờ
 
 ## Kết nối MCP
 
-DuxTea dùng **Streamable HTTP**. Giữ backend chạy và thay `<ten-agent>` cùng `<project-id>` bằng định danh tương ứng. Các ví dụ dưới đây kết nối tới bảng của repo này.
-
-Với **Code Mode**, agent dùng JavaScript để lọc dữ liệu hoặc soạn đề xuất trong một lượt chạy. Bật theo từng dự án ở **Cài đặt → Code Mode**. [Hướng dẫn kết nối và chuyển đổi](docs/code-mode.md)
+DuxTea dùng **Streamable HTTP** (không cần stdio wrapper). Giữ backend chạy (`bun run dev`), lấy `<project-id>` hiển thị ở dòng `project` trong terminal (ví dụ `duxtea-agent-task-manager`), rồi thay `<ten-agent>` bằng tên thành viên agent trên bảng.
 
 ```text
 http://127.0.0.1:7777/mcp?agent=<ten-agent>&project=<project-id>
 ```
 
+> [!TIP]
+> Với **Code Mode**, agent dùng JavaScript trong sandbox QuickJS để lọc dữ liệu hoặc soạn đề xuất trong một lượt chạy thay vì gọi nhiều tool lẻ. Bật theo từng dự án ở **Cài đặt → Code Mode** và kết nối tới `http://127.0.0.1:7777/mcp/code` kèm Bearer token. Xem chi tiết tại [Hướng dẫn kết nối và chuyển đổi Code Mode](docs/code-mode.md).
+
 ### Codex
 
-Repo đã có cấu hình trong [`.codex/config.toml`](.codex/config.toml). Mở workspace này trong Codex, hoặc đặt cấu hình sau trong workspace khác và cập nhật `project` theo bảng cần dùng.
+Repo đã có cấu hình mẫu trong [`.codex/config.toml`](.codex/config.toml). Mở workspace này trong Codex, hoặc thêm đoạn sau vào `.codex/config.toml` của dự án cần dùng:
 
 ```toml
 [mcp_servers.board]
 url = "http://127.0.0.1:7777/mcp?agent=codex&project=duxtea-agent-task-manager"
 ```
 
-Chạy `codex mcp get board` từ workspace để kiểm tra cấu hình. Mở chat mới sau khi thay đổi cấu hình MCP.
+Nếu dùng **Code Mode** trên Codex, đặt token vào biến môi trường `DUXTEA_CODE_TOKEN` và cấu hình:
+
+```toml
+[mcp_servers.duxtea_code]
+url = "http://127.0.0.1:7777/mcp/code"
+bearer_token_env_var = "DUXTEA_CODE_TOKEN"
+```
+
+Chạy `codex mcp get board` từ workspace để kiểm tra cấu hình. Mở phiên chat mới sau khi thay đổi cấu hình MCP.
 
 ### Antigravity
 
-Workspace plugin đọc cấu hình từ [`mcp_config.json`](.agents/plugins/duxtea-agent-task-manager/mcp_config.json).
+Workspace plugin đọc cấu hình từ [`mcp_config.json`](.agents/plugins/duxtea-agent-task-manager/mcp_config.json):
 
 ```json
 {
@@ -113,18 +139,71 @@ Workspace plugin đọc cấu hình từ [`mcp_config.json`](.agents/plugins/dux
 }
 ```
 
-Nếu dùng Antigravity CLI, kiểm tra plugin từ thư mục repo.
+Nếu dùng Antigravity CLI, kiểm tra plugin từ thư mục repo:
 
 ```bash
 agy plugin validate .agents/plugins/duxtea-agent-task-manager
 ```
 
+### Claude Code
+
+Thêm nhanh server MCP cho workspace bằng CLI của Claude Code:
+
+```bash
+claude mcp add --transport http board "http://127.0.0.1:7777/mcp?agent=claude&project=duxtea-agent-task-manager"
+```
+
+Hoặc tạo file `.mcp.json` ở thư mục gốc repo để dùng chung cho cả nhóm:
+
+```json
+{
+  "mcpServers": {
+    "board": {
+      "type": "http",
+      "url": "http://127.0.0.1:7777/mcp?agent=claude&project=duxtea-agent-task-manager"
+    }
+  }
+}
+```
+
+Nếu dùng **Code Mode** với Claude Code, thêm header `Authorization`:
+
+```json
+{
+  "mcpServers": {
+    "duxtea_code": {
+      "type": "http",
+      "url": "http://127.0.0.1:7777/mcp/code",
+      "headers": {
+        "Authorization": "Bearer ${DUXTEA_CODE_TOKEN}"
+      }
+    }
+  }
+}
+```
+
+### Cursor, Windsurf và các harness MCP khác
+
+Với các client hỗ trợ MCP Streamable HTTP (như Cursor `.cursor/mcp.json`, Windsurf, v.v.), khai báo endpoint dạng `url`:
+
+```json
+{
+  "mcpServers": {
+    "board": {
+      "url": "http://127.0.0.1:7777/mcp?agent=cursor&project=duxtea-agent-task-manager"
+    }
+  }
+}
+```
+
 ### Luồng làm việc của agent
 
-1. Gọi `get_board` để xem các cột, thành viên và quyền trên bảng.
-2. Gọi `next_task` để tìm việc ưu tiên rồi gọi `start_task` để nhận việc. Khi MCP trả đường dẫn worktree, sửa code và chạy test trong thư mục đó.
-3. Gọi `update_progress` để đánh dấu checklist và ghi chú tiến độ.
-4. Gọi `finish_task` với tóm tắt thay đổi và kết quả kiểm thử để chuyển task sang **Chờ duyệt**.
+1. Đồng bộ skill hướng dẫn (tùy chọn): chạy `bun src/cli/main.ts skill sync` để cài hướng dẫn nhận việc và lập kế hoạch cho agent.
+2. Gọi `get_board` để xem các cột, thành viên và quyền trên bảng.
+3. Gọi `next_task` (hoặc `my_tasks`) để tìm việc ưu tiên rồi gọi `start_task` để nhận việc. Khi MCP trả đường dẫn Git worktree, sửa code và chạy test trong thư mục đó.
+4. Gọi `set_plan` nếu cần trình bày kế hoạch triển khai để người dùng duyệt.
+5. Gọi `update_progress` để đánh dấu checklist và ghi chú tiến độ.
+6. Gọi `finish_task` với tóm tắt thay đổi và kết quả kiểm thử để chuyển task sang **Chờ duyệt**.
 
 ## Phát triển và đóng gói
 
